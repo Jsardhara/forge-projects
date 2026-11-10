@@ -24,6 +24,7 @@ cd 2026-11-10-starfarm
 PYTHONPATH=src python3 -m starfarm classify /path/to/gh_new.json
 PYTHONPATH=src python3 -m starfarm classify /path/to/gh_new.json --json --top 5
 PYTHONPATH=src python3 -m unittest discover -s tests
+PYTHONPATH=src python3 tests/test_labelled_control.py   # the labelled control
 ```
 
 ```
@@ -73,9 +74,43 @@ creation day is the thing adoption does not produce.
 - 11 repositories sit at **exactly 480 stars**, all created **2026-11-06**.
 - **Zero** repositories between 100 and 479 stars -- the tail is missing.
 - 11 FLAG / 4 WARN / 3 INFO / 22 CLEAN, exit 1.
-- The 4 WARN are the adjacent group of 5 at 481 stars, which stop one short of
-  the 6-repository collision bar; they are flagged for the brand, the
-  distribution phrasing and stars-with-no-forks, not for the collision.
+- 4 of the 5 repositories at 481 stars reach WARN: the band stops one short of
+  the 6-repository collision bar, so they are flagged for the brand, the
+  distribution phrasing and stars-with-no-forks, not for the collision. The
+  fifth, `dhruvthakur11/youtube-ai-video-editing-system`, has one fork and no
+  vocabulary hit and comes out CLEAN. See the recall numbers below.
+
+## Measured against a labelled control
+
+`tests/test_labelled_control.py` runs the classifier over a hand-labelled
+fixture built from that same payload (`tests/fixtures/labelled_corpus.json`,
+items copied verbatim): 16 farm, 21 organic, 3 ambiguous and excluded from
+every figure. Run it for the full table. The result, 2026-11-10:
+
+| threshold | recall (of 16 farm) | false positives (of 21 organic) | FP rate |
+|---|---|---|---|
+| info | 15/16 | 1 (`NX2navi`, no description) | 4.8% |
+| warn | 15/16 | 0 | 0.0% |
+| **flag** (the gate) | **11/16** | **0** | **0.0%** |
+
+Per rule family, over the 16 farm repositories: **corpus** rules (SF-001/002/
+003) 11/16, **term lists** (SF-010/011/012) 13/16, **structural** (SF-013/014)
+14/16. No rule fired on a labelled organic repository above INFO, and
+`NotRexed/Hookshot` -- 5,383 stars, 481 forks -- comes out CLEAN, so the
+classifier is not simply flagging everything.
+
+**The design claim is only partly true.** Three farm repositories carry no
+brand/abuse vocabulary at all. `shammahcharumbira/universal-
+neural-injector-center` is caught purely by the corpus rules -- vocabulary
+alone drops it -- which is the claim working. The other two are at 481 stars,
+one short of the six-repository collision bar, so `SF-001`/`SF-002`/`SF-003`
+never see them: `AbhramJohn/instagram-engagement-bot` is reached only by
+`SF-013` (zero forks, zero issues) and `dhruvthakur11/...` by nothing at all.
+
+That is reported, not tuned away. Lowering `MIN_COLLISION` to 5 would catch
+both and would also be fitting the threshold to one week's answer; a rule for
+a farm that splits one plateau across adjacent star values (480 and 481) is
+the honest fix and is not built.
 
 ## What it does not measure
 
@@ -87,6 +122,16 @@ creation day is the thing adoption does not produce.
   one value. A patient farm that varies each repository's count evades them,
   and this tool will say nothing about it -- the per-repository rules
   (SF-010..SF-014) are then the only signal left.
+- **The corpus rules' false-positive rate on a legitimately colliding
+  population.** SF-001/SF-002/SF-003 attach their verdict to *every* member of
+  a star collision, so one organic repository that happens to sit at the same
+  count as a farm inherits the flag. This corpus contains no such case, so
+  that rate is unmeasured rather than zero. A search for one exact star value
+  cannot measure it either: selecting on the collision axis is how you get
+  collisions.
+- **A farm that splits one plateau across adjacent values.** The 2026-11-10
+  farm put 11 repositories at 480 and 5 at 481. `MIN_COLLISION` is 6 per exact
+  value, so the 481 half is invisible to the corpus rules. Measured, not fixed.
 - **Intent.** It reports shapes and vocabulary. A flagged repository may still
   be a real project with an unfortunate name; the rule names are printed so a
   human can check rather than trust.
