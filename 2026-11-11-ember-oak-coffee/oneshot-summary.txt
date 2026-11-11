@@ -1,0 +1,12 @@
+project:      2026-11-11-ember-oak-coffee
+directory:    /home/jyot/hermes-projects/forge-projects-repo/2026-11-11-ember-oak-coffee
+preview_url:  https://2026-11-11-ember-oak-coffee-ec3l2skix-jyot-s-projects.vercel.app
+built:        2026-11-11T22:06:00+00:00
+artifact_ok:  yes (verified locally at http://127.0.0.1:3417)
+deploy_ok:    yes
+protected:    yes
+verify_rc:    0
+config:       /home/jyot/hermes-projects/forge-projects-repo/2026-11-11-ember-oak-coffee/src/site.config.ts
+edit_then:    edit /home/jyot/hermes-projects/forge-projects-repo/2026-11-11-ember-oak-coffee/src/site.config.ts && cd /home/jyot/hermes-projects/forge-projects-repo/2026-11-11-ember-oak-coffee && npm run build
+redeploy:     cd /home/jyot/hermes-projects/forge-projects-repo/2026-11-11-ember-oak-coffee && vercel deploy
+production:   NOT deployed. Promotion to --prod is an operator decision.
