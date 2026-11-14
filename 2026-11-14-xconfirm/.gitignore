@@ -1,0 +1,17 @@
+# Build artefacts
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+
+# Test / coverage output
+.coverage
+.coverage.*
+htmlcov/
+cover/
+trace/
+
+# Local payloads and scratch
+raw/
+*.local.json

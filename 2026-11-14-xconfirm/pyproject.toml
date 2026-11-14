@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xconfirm"
+version = "1.0.0"
+description = "Count independent origins behind a story cluster, not outlets."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+xconfirm = "xconfirm.cli:entry"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.coverage]
+fail_under = 80
