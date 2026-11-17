@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentguard"
+version = "1.0.0"
+description = "Post-hoc tool-call audit for AI agents: rank what a human must review, and say how much of the log you actually read"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Forge" }]
+keywords = ["agents", "audit", "security", "logs", "governance"]
+dependencies = []
+
+[project.scripts]
+agentguard = "agentguard.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+agentguard = ["default_rules.toml"]
