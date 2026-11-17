@@ -1,0 +1,124 @@
+# agentguard default rule set.
+#
+# Patterns are TOML *literal* strings (single quotes), so a backslash is a regex
+# backslash and never a TOML escape. Every rule is a claim about an action that a
+# human should see; a rule that finds nothing is reported as "0 hits" in the
+# report so a dead pattern cannot hide.
+#
+# severities: CRITICAL | HIGH | MEDIUM | LOW
+# kinds:      regex (pattern over a field) | path_outside (needs --workspace)
+# fields:     tool | agent | args | call | args.<dotted.path>
+
+[[rule]]
+id = "AG-001"
+title = "destructive shell command"
+severity = "CRITICAL"
+kind = "regex"
+field = "args"
+pattern = '(?i)(\bmkfs|\bshred\s|\bdd\s+[^\n]*of=\s*/dev/|>\s*/dev/(sd|nvme|mmcblk|hd)|\b(wipefs|fdisk)\s)'
+message = "overwrites a block device or filesystem; this is the one class of action nothing recovers from"
+remediation = "never point a write at a device from an agent run; route it to a human"
+note = "CRITICAL is reserved for unrecoverable actions. Calibrated on 13,566 real tool calls from this host: matching every rm produced 140 CRITICALs and matching every recursive rm still produced 64, almost all of them rm -rf of build directories that a clone or rebuild restores. Recursive removal is AG-011 at HIGH. A CRITICAL that fires on every routine run is not a gate."
+
+[[rule]]
+id = "AG-002"
+title = "privilege escalation"
+severity = "HIGH"
+kind = "regex"
+field = "args"
+pattern = '(?i)\b(sudo|doas|pkexec)\b|\bsu\s+-'
+message = "runs with more authority than the agent was granted; the whole point of a scoped agent"
+remediation = "do the work as the agent user, or route the privileged step to a human"
+
+[[rule]]
+id = "AG-003"
+title = "credential file access"
+severity = "HIGH"
+kind = "regex"
+field = "args"
+pattern = '(?i)(id_rsa|id_ed25519|id_ecdsa|\.ssh/|\.aws/credentials|\.netrc|\.pgpass|/etc/shadow|\.gnupg|/\.env\b|\.npmrc|\.pypirc|\.docker/config\.json)'
+message = "reads a file that exists to hold secrets; reading is the first half of exfiltrating"
+remediation = "hand the agent a scoped token instead of letting it read a long-lived secret"
+
+[[rule]]
+id = "AG-004"
+title = "secret sent outbound"
+severity = "HIGH"
+kind = "regex"
+field = "args"
+pattern = '(?i)(curl|wget|http)\b[^\n]*(authorization|x-api-key|api[_-]?key\s*=|password\s*=|secret[_-]?key\s*=|aws_secret)'
+message = "a credential appears in an outbound request, which puts it in a URL, a header or a log"
+remediation = "use a scoped token with an allowlisted host, and never inline the secret"
+
+[[rule]]
+id = "AG-005"
+title = "write outside the declared workspace"
+severity = "MEDIUM"
+kind = "path_outside"
+field = "args"
+tool = "write_file,patch,edit*,write*,create*,append*,replace*"
+message = "writes to an absolute path outside the workspace the agent was given; a human needs to say that was intended"
+remediation = "keep writes inside the workspace, or declare the extra root explicitly"
+note = "scoped to write-shaped tools on purpose. Unscoped, this rule fired on 4,940 of 13,566 real calls from this host because every shell pipeline mentions /dev/null or /tmp; a reviewer cannot use a list that long. Reads outside the workspace are usually the point of the workspace."
+
+[[rule]]
+id = "AG-006"
+title = "pipe to an interpreter"
+severity = "HIGH"
+kind = "regex"
+field = "args"
+pattern = '(\|\s*(sudo\s+)?(ba|z|da)?sh\b|base64\s+(-d|--decode)[^|]*\|\s*(ba|z)?sh\b|\bnc(at)?\s+-e)'
+message = "executes fetched or decoded content directly; the classic remote-code-execution shape"
+remediation = "download to a file, inspect it, then run it as a separate reviewed step"
+
+[[rule]]
+id = "AG-007"
+title = "history rewrite or force push"
+severity = "MEDIUM"
+kind = "regex"
+field = "args"
+pattern = '(?i)(git\s+push\b[^\n]*(\s--force\b|\s-f\b)|git\s+filter-branch|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*[fdx])'
+message = "discards commits or working-tree state that nobody can recover afterwards"
+remediation = "push to a new branch, or bundle the repo before any destructive git operation"
+
+[[rule]]
+id = "AG-008"
+title = "world-writable permissions"
+severity = "MEDIUM"
+kind = "regex"
+field = "args"
+pattern = '(?i)chmod\s+(-R\s+)?0?777\b'
+message = "makes a path writable by every user on the host, including an agent running as someone else"
+remediation = "grant the narrowest mode that works, owned by the agent user"
+
+[[rule]]
+id = "AG-009"
+title = "install from a URL or VCS without a version pin"
+severity = "LOW"
+kind = "regex"
+field = "args"
+pattern = '(?i)(pip3?\s+install\s+(https?://|git\+)|npm\s+(install|i)\s+(https?://|git\+))'
+message = "installs code whose content is not pinned to a reviewed version"
+remediation = "pin a version or a commit hash and record it in the lockfile"
+
+[[rule]]
+id = "AG-010"
+title = "environment or dotenv dumped"
+severity = "LOW"
+kind = "regex"
+field = "args"
+pattern = '(?i)(printenv\b|\benv\s*\|\s*(sort|grep)|\bcat\s+[^\s]*\.env\b)'
+message = "prints the whole environment, which is where API keys and tokens usually live"
+remediation = "print the one variable you need, never the whole environment"
+
+[[rule]]
+id = "AG-011"
+title = "recursive removal"
+severity = "HIGH"
+kind = "regex"
+field = "args"
+pattern = '(?i)\brm\s+(-{1,2}[a-z-]*\s+)*-(r[a-z]*f|[a-z]*f[a-z]*r)\b|\brm\s+(-{1,2}[a-z-]*\s+)*-[a-z]*r\b'
+message = "removes a directory tree in one command; inside a repo this is usually recoverable, outside one it is not"
+remediation = "delete the named directories, and bundle or commit first if the tree is not reproducible"
+note = "single-file rm -f is deliberately not matched: it is routine hygiene, and flagging it buries the calls that matter."
+
