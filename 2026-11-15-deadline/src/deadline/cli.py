@@ -36,6 +36,23 @@ def parse_now(text: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def parse_feed_synced_at(text: str) -> datetime:
+    """The same offset rule as --now: a fetch instant with no zone has no instant."""
+    raw = (text or "").strip()
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise CliError(
+            f"--feed-synced-at '{raw}' is not an ISO-8601 timestamp: {exc}"
+        ) from exc
+    if parsed.tzinfo is None:
+        raise CliError(
+            f"--feed-synced-at '{raw}' has no UTC offset -- refusing to guess a zone "
+            f"(use Z or +HH:MM)"
+        )
+    return parsed.astimezone(timezone.utc)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="deadline",
@@ -51,7 +68,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--window-hours", type=float, default=48.0,
                         help="flag anything due inside this many hours (default 48)")
     parser.add_argument("--stale-hours", type=float, default=measure.DEFAULT_STALE_HOURS,
-                        help="a feed whose newest DTSTAMP is older than this is STALE (default 24)")
+                        help="a feed whose FETCH is older than this is STALE (default 24)")
+    parser.add_argument("--feed-synced-at", default=None,
+                        help="ISO8601Z instant the feed was last fetched; overrides the "
+                             "sync stamp and the .ics mtime (keeps the tool testable)")
     parser.add_argument("--overdue-hours", type=float, default=rules.DEFAULT_OVERDUE_HOURS,
                         help="how far past due an item still counts as a finding (default 168)")
     parser.add_argument("--json", action="store_true", help="emit JSON instead of a table")
@@ -71,29 +91,40 @@ def run(args) -> int:
     if args.clocks:
         overrides, clock_warnings = clocks.load_clocks(args.clocks)
 
+    synced_override = (parse_feed_synced_at(args.feed_synced_at)
+                       if args.feed_synced_at else None)
+    freshness = measure.feed_freshness(
+        calendar, now, args.stale_hours,
+        synced_at=synced_override,
+        source="--feed-synced-at override" if synced_override is not None else None,
+        feed_path=args.feed,
+    )
+
     measured = measure.measure(calendar, overrides, now, due_zone=args.due_zone)
-    if clock_warnings:
+    extra = tuple(clock_warnings) + freshness.warnings
+    if extra:
         measured = measure.MeasureResult(
             items=measured.items,
-            warnings=measured.warnings + clock_warnings,
+            warnings=measured.warnings + extra,
             mismatches=measured.mismatches,
             now=measured.now,
         )
 
-    stale = measure.stale_feed(calendar, now, args.stale_hours)
+    stale = freshness.stale
     findings = rules.evaluate(measured, calendar, window_hours=args.window_hours,
                               clock_uids=tuple(overrides), stale=stale,
-                              overdue_hours=args.overdue_hours)
+                              overdue_hours=args.overdue_hours, freshness=freshness)
     summary = verdict.summarise(measured, findings, stale=stale, window_hours=args.window_hours)
     code = verdict.exit_code(summary, stale)
 
     if args.json:
         payload = report.as_dict(args.feed, calendar, measured, findings, summary,
-                                 stale, now, args.window_hours, code, VERSION)
+                                 stale, now, args.window_hours, code, VERSION,
+                                 freshness=freshness)
         print(json.dumps(payload, indent=2, sort_keys=False))
     else:
         print(render.render(args.feed, calendar, measured, findings, summary,
-                            stale, now, args.window_hours, code))
+                            stale, now, args.window_hours, code, freshness=freshness))
     return code
 
 
