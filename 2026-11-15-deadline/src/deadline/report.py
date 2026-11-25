@@ -37,6 +37,7 @@ def as_dict(
     window_hours: float,
     exit_code: int,
     version: str,
+    freshness: Optional[measure.FeedFreshness] = None,
 ) -> dict:
     return {
         "tool": "deadline",
@@ -47,6 +48,10 @@ def as_dict(
             "path": path,
             "events": len(calendar.events),
             "newest_dtstamp": _stamp(calendar.newest_dtstamp),
+            "fetched_at": _stamp(freshness.fetched_at) if freshness else "unknown",
+            "freshness_source": freshness.source if freshness else measure.FETCH_NONE,
+            "fetch_age_hours": (round(freshness.hours_old, 2)
+                                if freshness and freshness.hours_old is not None else None),
             "stale": stale,
         },
         "items": [_item_payload(item) for item in measured.items],

@@ -10,6 +10,8 @@ exists on this host, so guessing at "done" would be a fabrication.
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
@@ -146,18 +148,158 @@ def measure(
 
 DEFAULT_STALE_HOURS = 24.0
 
+SYNC_STAMP_NAME = "canvas-feed-sync.json"
 
-def stale_feed(calendar: model.Calendar, now: datetime, stale_hours: float = DEFAULT_STALE_HOURS) -> bool:
-    """A feed whose newest DTSTAMP is older than the horizon cannot measure its item set.
+FETCH_SYNC = "sync stamp"
+FETCH_MTIME = "file mtime"
+FETCH_DTSTAMP = "DTSTAMP (heuristic)"
+FETCH_NONE = "unknown"
 
-    The horizon is hours, not a date comparison. Canvas stamps DTSTAMP with each item's
-    last-modified time, not with the sync time: the live feed was re-synced at 05:48Z
-    today while its newest DTSTAMP read 21:27Z yesterday, so a "older than the run date"
-    test would call a nine-hour-old feed stale and cry wolf every morning.
+
+@dataclass(frozen=True)
+class FeedFreshness:
+    """How old the FETCH is -- and, only secondarily, how old the item metadata is.
+
+    `stale` is the gate. `fetched_at`/`source` say which fetch signal answered, so a
+    reader can tell "synced 40 minutes ago" from "we could not tell at all".
     """
-    if calendar.newest_dtstamp is None:
-        return True
-    return (now - calendar.newest_dtstamp).total_seconds() / 3600.0 > stale_hours
+
+    stale: bool
+    fetched_at: Optional[datetime]
+    source: str
+    hours_old: Optional[float]
+    warnings: Tuple[str, ...] = ()
+
+
+def parse_synced_at(text: str) -> Optional[datetime]:
+    """An ISO-8601 fetch stamp as an aware UTC instant, or None if it is unusable.
+
+    `canvas_feed.py` writes `synced_at` from `datetime.now(timezone.utc).isoformat()`,
+    so the value always carries an offset. A naive value is read as UTC rather than
+    refused: it is a freshness hint about our own file, not a due date a human acts on.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def read_sync_stamp(feed_path: str) -> Tuple[Optional[datetime], Tuple[str, ...]]:
+    """(fetch instant, warnings) from the sync stamp that sits beside the .ics file."""
+    stamp_path = os.path.join(os.path.dirname(os.path.abspath(feed_path)), SYNC_STAMP_NAME)
+    if not os.path.exists(stamp_path):
+        return None, ()
+    try:
+        with open(stamp_path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, ValueError) as exc:
+        return None, (f"{SYNC_STAMP_NAME} is unreadable ({exc.__class__.__name__}); "
+                      f"falling back to the feed file's mtime",)
+    if not isinstance(payload, dict):
+        return None, (f"{SYNC_STAMP_NAME} is not a JSON object; "
+                      f"falling back to the feed file's mtime",)
+    fetched = parse_synced_at(payload.get("synced_at", ""))
+    if fetched is None:
+        return None, (f"{SYNC_STAMP_NAME} carries no readable 'synced_at'; "
+                      f"falling back to the feed file's mtime",)
+    return fetched, ()
+
+
+def read_mtime(feed_path: str) -> Optional[datetime]:
+    """The .ics file's mtime as an aware UTC instant, or None if it cannot be stat'd."""
+    try:
+        return datetime.fromtimestamp(os.stat(feed_path).st_mtime, tz=timezone.utc)
+    except OSError:
+        return None
+
+
+def feed_freshness(
+    calendar: model.Calendar,
+    now: datetime,
+    stale_hours: float = DEFAULT_STALE_HOURS,
+    synced_at: Optional[datetime] = None,
+    source: Optional[str] = None,
+    feed_path: Optional[str] = None,
+) -> FeedFreshness:
+    """Age the FETCH, never the item metadata.
+
+    Canvas stamps each VEVENT's DTSTAMP with that item's last-modified time, not with
+    the sync time, so a quiet week (Thanksgiving break 2026) yields a feed re-fetched an
+    hour ago whose newest DTSTAMP is days old. Reading STALE off DTSTAMP then marked
+    every fresh feed unmeasured. Order of evidence: an explicit `synced_at`, then the
+    sync stamp beside the feed, then the feed file's mtime. DTSTAMP is only a
+    consistency warning -- it can never make a fresh fetch stale.
+    """
+    warnings: list = []
+    fetched: Optional[datetime] = None
+    how = FETCH_NONE
+
+    if synced_at is not None:
+        fetched, how = synced_at, source or FETCH_SYNC
+    elif feed_path is not None:
+        fetched, stamp_warnings = read_sync_stamp(feed_path)
+        warnings.extend(stamp_warnings)
+        if fetched is not None:
+            how = FETCH_SYNC
+        else:
+            fetched = read_mtime(feed_path)
+            if fetched is not None:
+                how = FETCH_MTIME
+
+    if fetched is None:
+        return FeedFreshness(
+            stale=True,
+            fetched_at=None,
+            source=FETCH_NONE,
+            hours_old=None,
+            warnings=tuple(warnings) + (
+                "feed freshness cannot be established: no sync stamp, no readable mtime "
+                "and no --feed-synced-at -- refusing to call an unaged feed fresh",
+            ),
+        )
+
+    hours_old = (now - fetched).total_seconds() / 3600.0
+    stale = hours_old > stale_hours
+
+    newest = calendar.newest_dtstamp
+    if not stale and newest is not None:
+        dtstamp_hours = (now - newest).total_seconds() / 3600.0
+        if dtstamp_hours > stale_hours:
+            warnings.append(
+                f"newest DTSTAMP {newest.strftime('%Y-%m-%dT%H:%MZ')} is {dtstamp_hours:.1f}h old "
+                f"while the fetch is {hours_old:.1f}h old -- Canvas stamps DTSTAMP per item, "
+                f"not per sync, so freshness follows the fetch and the feed is NOT stale"
+            )
+
+    return FeedFreshness(stale=stale, fetched_at=fetched, source=how,
+                         hours_old=hours_old, warnings=tuple(warnings))
+
+
+def stale_feed(
+    calendar: model.Calendar,
+    now: datetime,
+    stale_hours: float = DEFAULT_STALE_HOURS,
+    synced_at: Optional[datetime] = None,
+    feed_path: Optional[str] = None,
+) -> bool:
+    """Boolean form of `feed_freshness` -- kept for callers that only need the gate.
+
+    With no fetch evidence at all this falls back to the newest DTSTAMP, which is the
+    heuristic that produced the false STALE reports; the CLI always supplies a path or
+    an override, so production never relies on it.
+    """
+    if synced_at is None and feed_path is None:
+        if calendar.newest_dtstamp is None:
+            return True
+        return (now - calendar.newest_dtstamp).total_seconds() / 3600.0 > stale_hours
+    return feed_freshness(calendar, now, stale_hours, synced_at=synced_at,
+                          feed_path=feed_path).stale
 
 
 def format_hours(hours: Optional[float]) -> str:

@@ -28,12 +28,18 @@ PYTHONPATH=src python3 -m deadline path/to/feed.ics --now 2026-11-15T06:20:00Z
 
 ```
 deadline FEED.ics --now ISO8601 [--clocks clocks.tsv] [--due-zone America/New_York]
-                  [--window-hours 48] [--stale-hours 24] [--overdue-hours 168] [--json]
+                  [--window-hours 48] [--stale-hours 24] [--feed-synced-at ISO8601]
+                  [--overdue-hours 168] [--json]
 ```
 
 * `--now` is **mandatory and must carry a UTC offset** (`Z` or `+HH:MM`). A naive
   timestamp is refused with exit 2: assuming a zone is how an eight-hour error gets
   published as fact.
+* `--feed-synced-at` is the instant the feed was last **fetched**, with a UTC offset.
+  It overrides the sync stamp and the `.ics` mtime, which keeps the tool testable
+  without the vault. Left out (the normal case), freshness is read from the sync stamp
+  beside the feed — `canvas-feed-sync.json`'s `synced_at`, written by
+  `~/.hermes/scripts/canvas_feed.py` — and only then from the file's mtime.
 * `--due-zone` is the zone an unqualified `Due 11/15/2026 11:59 PM` is written in.
   Default `America/New_York`; it is applied through `zoneinfo`, so EST/EDT is handled.
 * `--clocks` takes `uid<TAB>ISO8601Z<TAB>source` rows. A row without an offset is
@@ -68,7 +74,7 @@ $ PYTHONPATH=src python3 -m deadline canvas-feed.ics --now 2026-11-15T06:20:00Z
 | `DL-001` | FLAG | a verified item is due inside `--window-hours`, with the hours printed |
 | `DL-002` | FLAG | a verified item passed its time less than `--overdue-hours` ago — still `OPEN`, state unknown |
 | `DL-003` | FLAG | a date-only item lands today, yesterday, or inside the day window — the hour is unknown, so it may already be due |
-| `DL-004` | FLAG | the feed's newest `DTSTAMP` is older than `--stale-hours` — the item set is unmeasured |
+| `DL-004` | FLAG | the feed's **fetch** (sync stamp, then `.ics` mtime, then `--feed-synced-at`) is older than `--stale-hours` — the item set is unmeasured |
 | `DL-005` | WARN | a clock override disagrees with the feed's own `DTSTART` by more than an hour |
 | `DL-006` | WARN | a clock override names a uid that is not in the feed |
 | `DL-007` | FLAG | one uid appears twice in the feed |
@@ -83,11 +89,15 @@ not a task. It stays in the table with its true hours; it stops being a finding.
 
 ## Decisions this tool makes, and why
 
-1. **`DTSTAMP` staleness is measured in hours, not by date comparison.** Canvas stamps
-   `DTSTAMP` with each item's last-modified time, not with the sync time: the live feed
-   was re-synced at 05:48Z today while its newest `DTSTAMP` read 21:27Z yesterday, so an
-   "older than the run date" test would call a nine-hour-old feed stale every morning and
-   train its reader to ignore the banner.
+1. **Freshness is a property of the FETCH, not of item metadata.** Canvas stamps
+   `DTSTAMP` with each item's last-modified time, not with the sync time. On 2026-11-25
+   the feed was re-synced at 05:42Z with 55 items (60 the day before) while its newest
+   `DTSTAMP` read 2026-11-24T03:34Z; ageing the item metadata called that hour-old feed
+   STALE and every report printed UNMEASURED. The gate now reads, in order, an explicit
+   `--feed-synced-at`, the `canvas-feed-sync.json` `synced_at` beside the feed, then the
+   `.ics` mtime. `DTSTAMP` survives only as a consistency warning: a fresh fetch with old
+   stamps is **fresh**, with a note saying why. A feed with no fetch evidence at all is
+   STALE, never assumed good — silence is not a clean week.
 2. **A floating `DTSTART` is `CANNOT_MEASURE`, not "probably local time".** The repo's
    own feeds contain `DTSTART;TZID=America/New_York` (resolvable) and bare
    `DTSTART:20261205T050000` (not). Guessing UTC for the second one shifts it five hours.

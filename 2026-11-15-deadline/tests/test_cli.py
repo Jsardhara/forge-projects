@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 
 from deadline import cli
 
@@ -98,6 +99,77 @@ class ReportTests(unittest.TestCase):
         path = write(fixtures.DATE_ONLY_WITH_DUE_LINE)
         _, out, _ = run_cli([path, "--now", "2026-11-15T06:20:00Z", "--json"])
         self.assertEqual(json.loads(out)["feed"]["newest_dtstamp"], "2026-11-14T21:27:00Z")
+
+
+class FeedFreshnessTests(unittest.TestCase):
+    """The staleness gate follows the FETCH, not the newest DTSTAMP.
+
+    The live Canvas feed was re-synced at 05:42Z on 2026-11-25 while its newest DTSTAMP
+    read 2026-11-24T03:34Z; the old gate called that STALE and every lens report printed
+    UNMEASURED over a feed that was an hour old.
+    """
+
+    NOW = "2026-11-15T06:20:00Z"
+
+    def feed_dir(self, text, synced_at=None, age_hours=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "canvas-feed.ics")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        if synced_at is not None:
+            with open(os.path.join(tmp.name, "canvas-feed-sync.json"), "w",
+                      encoding="utf-8") as handle:
+                json.dump({"synced_at": synced_at}, handle)
+        if age_hours is not None:
+            # The age is relative to the run's --now, which is fixed in the past, so pin
+            # the mtime against that instant instead of wall-clock now.
+            base = datetime(2026, 11, 15, 6, 20, tzinfo=timezone.utc)
+            stamp = (base - timedelta(hours=age_hours)).timestamp()
+            os.utime(path, (stamp, stamp))
+        return path
+
+    def test_a_feed_synced_at_override_keeps_old_dtstamps_fresh(self):
+        path = write(fixtures.STALE_FEED)
+        code, out, _ = run_cli([path, "--now", self.NOW,
+                                "--feed-synced-at", "2026-11-15T05:20:00Z"])
+        self.assertEqual(code, 1)
+        self.assertNotIn("STALE", out)
+
+    def test_a_feed_synced_at_override_without_an_offset_is_refused(self):
+        path = write(fixtures.DATE_ONLY_WITH_DUE_LINE)
+        code, _, err = run_cli([path, "--now", self.NOW,
+                                "--feed-synced-at", "2026-11-15T05:20:00"])
+        self.assertEqual(code, 2)
+        self.assertIn("offset", err.lower())
+        self.assertNotIn("Traceback", err)
+
+    def test_the_sync_stamp_beside_the_feed_marks_a_quiet_feed_fresh(self):
+        path = self.feed_dir(fixtures.STALE_FEED, synced_at="2026-11-15T05:42:34.930369+00:00")
+        code, out, _ = run_cli([path, "--now", self.NOW])
+        self.assertEqual(code, 1)
+        self.assertNotIn("STALE", out)
+
+    def test_a_sync_stamp_thirty_hours_old_is_stale(self):
+        path = self.feed_dir(fixtures.DATE_ONLY_WITH_DUE_LINE, synced_at="2026-11-14T00:20:00Z")
+        code, out, _ = run_cli([path, "--now", self.NOW])
+        self.assertEqual(code, 2)
+        self.assertIn("STALE", out)
+        self.assertIn("unmeasured", out.lower())
+
+    def test_no_sync_stamp_and_an_old_mtime_is_stale(self):
+        path = self.feed_dir(fixtures.DATE_ONLY_WITH_DUE_LINE, age_hours=30)
+        code, out, _ = run_cli([path, "--now", self.NOW])
+        self.assertEqual(code, 2)
+        self.assertIn("STALE", out)
+
+    def test_the_json_feed_block_names_the_freshness_source(self):
+        path = self.feed_dir(fixtures.STALE_FEED, synced_at="2026-11-15T05:42:34+00:00")
+        _, out, _ = run_cli([path, "--now", self.NOW, "--json"])
+        feed = json.loads(out)["feed"]
+        self.assertFalse(feed["stale"])
+        self.assertEqual(feed["freshness_source"], "sync stamp")
+        self.assertEqual(feed["fetched_at"], "2026-11-15T05:42:34Z")
 
 
 class InputErrorTests(unittest.TestCase):

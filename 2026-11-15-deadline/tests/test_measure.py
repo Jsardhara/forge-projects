@@ -1,5 +1,8 @@
+import json
+import os
+import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from deadline import clocks, measure, model
 
@@ -162,6 +165,102 @@ class StalenessTests(unittest.TestCase):
             fixtures.event("u", "No stamp", "DTSTART:20261220T100000Z", dtstamp=None)))
         self.assertTrue(measure.stale_feed(cal, NOW))
         self.assertTrue(any("DTSTAMP" in w for w in cal.warnings))
+
+
+class FetchFreshnessTests(unittest.TestCase):
+    """Freshness is a property of the FETCH, not of item metadata.
+
+    Canvas stamps each VEVENT with its own last-modified time, so on a quiet week
+    (Thanksgiving break 2026) every DTSTAMP can be days old while the feed itself was
+    re-fetched an hour ago. Judging the feed by its newest DTSTAMP called that feed
+    STALE and blanked the whole report.
+    """
+
+    def test_a_fresh_sync_stamp_wins_over_old_dtstamps(self):
+        cal = model.parse_calendar(fixtures.STALE_FEED)   # newest DTSTAMP 2026-10-11
+        fresh = measure.feed_freshness(cal, NOW, synced_at=NOW.replace(hour=5, minute=20))
+        self.assertFalse(fresh.stale)
+        self.assertEqual(fresh.source, measure.FETCH_SYNC)
+        self.assertAlmostEqual(fresh.hours_old, 1.0, places=2)
+
+    def test_a_sync_stamp_older_than_the_horizon_is_stale(self):
+        cal = model.parse_calendar(fixtures.DATE_ONLY_WITH_DUE_LINE)
+        old = NOW - timedelta(hours=30)
+        self.assertTrue(measure.feed_freshness(cal, NOW, synced_at=old).stale)
+
+    def test_a_file_with_no_sync_stamp_and_an_old_mtime_is_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "canvas-feed.ics")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(fixtures.DATE_ONLY_WITH_DUE_LINE)
+            old = (NOW - timedelta(hours=30)).timestamp()
+            os.utime(path, (old, old))
+            cal = model.parse_calendar(fixtures.DATE_ONLY_WITH_DUE_LINE)
+            fresh = measure.feed_freshness(cal, NOW, feed_path=path)
+            self.assertTrue(fresh.stale)
+            self.assertEqual(fresh.source, measure.FETCH_MTIME)
+            self.assertAlmostEqual(fresh.hours_old, 30.0, places=1)
+
+    def test_a_sync_stamp_next_to_the_feed_is_read_from_disk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "canvas-feed.ics")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(fixtures.STALE_FEED)
+            with open(os.path.join(tmp, measure.SYNC_STAMP_NAME), "w", encoding="utf-8") as handle:
+                json.dump({"synced_at": (NOW - timedelta(minutes=42)).isoformat()}, handle)
+            cal = model.parse_calendar(fixtures.STALE_FEED)
+            fresh = measure.feed_freshness(cal, NOW, feed_path=path)
+            self.assertFalse(fresh.stale)
+            self.assertEqual(fresh.source, measure.FETCH_SYNC)
+            self.assertAlmostEqual(fresh.hours_old, 0.7, places=1)
+
+    def test_a_missing_feed_file_is_stale_and_says_why(self):
+        cal = model.parse_calendar(fixtures.DATE_ONLY_WITH_DUE_LINE)
+        fresh = measure.feed_freshness(cal, NOW, feed_path="/nonexistent/feed.ics")
+        self.assertTrue(fresh.stale)
+        self.assertIsNone(fresh.fetched_at)
+        self.assertTrue(any("sync" in w.lower() or "mtime" in w.lower() for w in fresh.warnings))
+
+    def test_an_unreadable_sync_stamp_falls_back_to_the_mtime_with_a_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "canvas-feed.ics")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(fixtures.DATE_ONLY_WITH_DUE_LINE)
+            with open(os.path.join(tmp, measure.SYNC_STAMP_NAME), "w", encoding="utf-8") as handle:
+                handle.write("{not json")
+            cal = model.parse_calendar(fixtures.DATE_ONLY_WITH_DUE_LINE)
+            fresh = measure.feed_freshness(cal, NOW, feed_path=path)
+            self.assertEqual(fresh.source, measure.FETCH_MTIME)
+            self.assertTrue(any(measure.SYNC_STAMP_NAME in w for w in fresh.warnings))
+
+    def test_a_sync_stamp_that_is_not_a_json_object_falls_back_to_the_mtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "canvas-feed.ics")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(fixtures.DATE_ONLY_WITH_DUE_LINE)
+            with open(os.path.join(tmp, measure.SYNC_STAMP_NAME), "w", encoding="utf-8") as handle:
+                json.dump(["not", "an", "object"], handle)
+            cal = model.parse_calendar(fixtures.DATE_ONLY_WITH_DUE_LINE)
+            fresh = measure.feed_freshness(cal, NOW, feed_path=path)
+            self.assertEqual(fresh.source, measure.FETCH_MTIME)
+            self.assertTrue(any("not a JSON object" in w for w in fresh.warnings))
+
+    def test_a_fresh_fetch_with_old_dtstamps_warns_but_never_reads_stale(self):
+        cal = model.parse_calendar(fixtures.STALE_FEED)
+        fresh = measure.feed_freshness(cal, NOW, synced_at=NOW - timedelta(hours=1))
+        self.assertFalse(fresh.stale)
+        self.assertTrue(any("DTSTAMP" in w for w in fresh.warnings))
+
+    def test_a_fresh_fetch_with_fresh_dtstamps_is_silent(self):
+        cal = model.parse_calendar(fixtures.UTC_CLOCKED)
+        fresh = measure.feed_freshness(cal, NOW, synced_at=NOW - timedelta(hours=1))
+        self.assertFalse(fresh.stale)
+        self.assertEqual(fresh.warnings, ())
+
+    def test_stale_feed_still_reports_a_bool_for_legacy_callers(self):
+        cal = model.parse_calendar(fixtures.DATE_ONLY_WITH_DUE_LINE)
+        self.assertFalse(measure.stale_feed(cal, NOW))
+        self.assertTrue(measure.stale_feed(cal, NOW, synced_at=NOW - timedelta(hours=30)))
 
 
 class EmptyTests(unittest.TestCase):

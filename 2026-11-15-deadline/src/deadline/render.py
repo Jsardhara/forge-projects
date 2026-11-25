@@ -32,6 +32,13 @@ def _row(item: measure.Item) -> List[str]:
     return lines
 
 
+def _freshness_line(freshness: Optional[measure.FeedFreshness]) -> str:
+    if freshness is None or freshness.hours_old is None:
+        return "fetch: unknown -- no sync stamp, no readable mtime, no --feed-synced-at"
+    return (f"fetch: {_stamp(freshness.fetched_at)} ({freshness.hours_old:.1f}h old) "
+            f"via {freshness.source}")
+
+
 def render(
     path: str,
     calendar: model.Calendar,
@@ -42,16 +49,18 @@ def render(
     now,
     window_hours: float,
     exit_code: int,
+    freshness: Optional[measure.FeedFreshness] = None,
 ) -> str:
     out = [
         f"deadline -- run at {_stamp(now)}  (window {window_hours:.1f}h)",
         f"feed: {path}  {len(calendar.events)} item(s)  "
         f"newest DTSTAMP {_stamp(calendar.newest_dtstamp)}  "
         f"{'STALE' if stale else 'FRESH'}",
+        _freshness_line(freshness),
     ]
     if stale:
         out.append(
-            "FEED STALE: the newest DTSTAMP is older than the staleness horizon before this "
+            "FEED STALE: the fetch is older than the staleness horizon before this "
             "run, so the item set is UNMEASURED -- absence below is not a clean week"
         )
     out.append("")

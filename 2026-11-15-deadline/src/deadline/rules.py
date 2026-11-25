@@ -44,17 +44,25 @@ def evaluate(
     clock_uids: Iterable[str] = (),
     stale: bool = False,
     overdue_hours: float = DEFAULT_OVERDUE_HOURS,
+    freshness: Optional[measure.FeedFreshness] = None,
 ) -> Tuple[Finding, ...]:
     findings = []
 
     if stale:
         newest = calendar.newest_dtstamp
         stamp = newest.strftime("%Y-%m-%dT%H:%MZ") if newest else "never"
+        if freshness is not None and freshness.hours_old is not None and freshness.fetched_at is not None:
+            fetched = freshness.fetched_at.strftime("%Y-%m-%dT%H:%MZ")
+            age = (f"the last fetch is {freshness.hours_old:.1f}h old ({fetched} "
+                   f"via {freshness.source})")
+        else:
+            age = ("no fetch time could be established from the sync stamp, the file "
+                   "mtime or --feed-synced-at")
         findings.append(Finding(
             "DL-004", FLAG,
-            f"feed is STALE: newest DTSTAMP {stamp} is older than the staleness horizon "
-            f"before the run time -- the item set is unmeasured, and 'nothing due' must not "
-            f"be read as a clean week",
+            f"feed is STALE: {age} -- older than the staleness horizon before the run "
+            f"time, so the item set is unmeasured and 'nothing due' must not be read as a "
+            f"clean week (newest item DTSTAMP {stamp} is not the sync time)",
         ))
 
     day_window = math.ceil(window_hours / 24.0)
