@@ -79,8 +79,12 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("DONE", out.upper())
 
     def test_a_stale_feed_says_so_and_exits_2(self):
+        # Freshness follows the FETCH, not the newest DTSTAMP (76545d1). A tempfile's
+        # mtime is wall-clock now, so a fresh write is FRESH even when run with a --now
+        # far in the past -- the fetch age must be pinned explicitly to exercise the gate.
         path = write(fixtures.DATE_ONLY_WITH_DUE_LINE)
-        code, out, _ = run_cli([path, "--now", "2026-12-01T00:00:00Z"])
+        code, out, _ = run_cli([path, "--now", "2026-12-01T00:00:00Z",
+                                "--feed-synced-at", "2026-11-10T00:00:00Z"])
         self.assertEqual(code, 2)
         self.assertIn("STALE", out)
         self.assertIn("unmeasured", out.lower())
