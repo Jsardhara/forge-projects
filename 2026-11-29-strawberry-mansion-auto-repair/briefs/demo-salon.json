@@ -1,0 +1,36 @@
+{
+  "demo": true,
+  "trade": "salon",
+  "business_name": "Demo Beauty Studio",
+  "slug": "demo-salon",
+  "location": "Riverton, PA",
+  "street": "",
+  "phone": "(000) 000-0000",
+  "email": "",
+  "hours": "Tuesday – Saturday: 10:00 AM – 6:00 PM; Sunday – Monday: Closed",
+  "services": ["Eyebrow Threading", "Brow Tinting", "Facial Waxing"],
+  "service_details": [
+    {
+      "name": "Eyebrow Threading",
+      "description": "DEMO description — precise shaping with thread technique.",
+      "price": "$15–25",
+      "icon": "scissors"
+    },
+    {
+      "name": "Brow Tinting",
+      "description": "DEMO description — semi-permanent colour for fuller brows.",
+      "price": "$20–30",
+      "icon": "eye"
+    },
+    {
+      "name": "Facial Waxing",
+      "description": "DEMO description — quick, effective hair removal.",
+      "price": "$12–50",
+      "icon": "flower"
+    }
+  ],
+  "about_paragraphs": [
+    "DEMO copy — replace with the owner's real story and specialisms."
+  ],
+  "highlights": ["DEMO highlight — replace"]
+}

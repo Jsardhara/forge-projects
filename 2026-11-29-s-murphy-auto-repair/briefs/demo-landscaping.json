@@ -1,0 +1,87 @@
+{
+  "demo": true,
+  "trade": "landscaping",
+  "business_name": "Greenline Yard Co.",
+  "slug": "demo-landscaping",
+  "location": "Riverton, PA",
+  "street": "",
+  "phone": "(000) 000-0000",
+  "email": "",
+  "hours": "Mon – Sat: 7:00 AM – 6:00 PM; Sun: Closed",
+  "services": [
+    "Lawn Mowing & Maintenance",
+    "Landscape Design & Install",
+    "Mulch & Bed Refresh",
+    "Spring & Fall Cleanup",
+    "Snow Removal",
+    "Irrigation Repair"
+  ],
+  "service_details": [
+    {
+      "name": "Lawn Mowing & Maintenance",
+      "description": "DEMO description — weekly or fortnightly mowing, edging and blowing included.",
+      "price": "from $60 / visit",
+      "icon": "leaf"
+    },
+    {
+      "name": "Landscape Design & Install",
+      "description": "DEMO description — beds, borders, planting plans and hardscape coordination.",
+      "price": "quoted per property",
+      "icon": "flower"
+    },
+    {
+      "name": "Mulch & Bed Refresh",
+      "description": "DEMO description — weeding, edging and fresh mulch by the yard.",
+      "price": "from $85 / yard",
+      "icon": "sparkles"
+    },
+    {
+      "name": "Spring & Fall Cleanup",
+      "description": "DEMO description — leaves, debris, cutbacks and a first or last cut.",
+      "price": "from $180",
+      "icon": "leaf"
+    },
+    {
+      "name": "Snow Removal",
+      "description": "DEMO description — driveways and paths on a per-event or seasonal contract.",
+      "price": "quoted per season",
+      "icon": "shield"
+    },
+    {
+      "name": "Irrigation Repair",
+      "description": "DEMO description — heads, valves and controller troubleshooting.",
+      "price": "from $95",
+      "icon": "droplet"
+    }
+  ],
+  "about_paragraphs": [
+    "DEMO copy — replace with the crew's real story: who runs it, the area it has looked after for years, and the work it is proudest of."
+  ],
+  "highlights": ["DEMO highlight — replace"],
+  "trade_data": {
+    "beforeAfter": [
+      {
+        "before": "/images/placeholder-1.png",
+        "after": "/images/placeholder-2.png",
+        "caption": "DEMO pair — front bed rebuild, one week apart"
+      },
+      {
+        "before": "/images/placeholder-3.png",
+        "after": "/images/placeholder-4.png",
+        "caption": "DEMO pair — overgrown border cleared and replanted"
+      },
+      {
+        "before": "/images/placeholder-5.png",
+        "after": "/images/placeholder-6.png",
+        "caption": "DEMO pair — new mulch and edging"
+      }
+    ],
+    "serviceAreas": ["Riverton", "Eastvale", "Millbrook", "Cedar Hollow"],
+    "seasonal": [
+      { "season": "Spring", "items": ["Cleanup and cutbacks", "Mulch and edging", "First mow"] },
+      { "season": "Summer", "items": ["Weekly mowing", "Irrigation checks", "Bed weeding"] },
+      { "season": "Autumn", "items": ["Leaf removal", "Aeration and overseed", "Final cut"] },
+      { "season": "Winter", "items": ["Snow clearing", "Salting", "Pruning (weather permitting)"] }
+    ]
+  }
+}

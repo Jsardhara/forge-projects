@@ -1,0 +1,86 @@
+{
+  "demo": true,
+  "trade": "cleaning",
+  "business_name": "Bright & Tidy Cleaning",
+  "slug": "demo-cleaning",
+  "location": "Riverton, PA",
+  "street": "",
+  "phone": "(000) 000-0000",
+  "email": "",
+  "hours": "Mon – Fri: 8:00 AM – 6:00 PM; Sat: 9:00 AM – 2:00 PM; Sun: Closed",
+  "services": [
+    "Standard Home Clean",
+    "Deep Clean",
+    "Move-In / Move-Out",
+    "Office Cleaning",
+    "Post-Renovation Clean",
+    "Window & Interior Glass"
+  ],
+  "service_details": [
+    {
+      "name": "Standard Home Clean",
+      "description": "DEMO description — the weekly or fortnightly reset of kitchens, bathrooms, floors and surfaces.",
+      "icon": "sparkles"
+    },
+    {
+      "name": "Deep Clean",
+      "description": "DEMO description — inside appliances, skirting, vents and the corners a regular clean skips.",
+      "icon": "package"
+    },
+    {
+      "name": "Move-In / Move-Out",
+      "description": "DEMO description — a handover clean for keys changing hands.",
+      "icon": "users"
+    },
+    {
+      "name": "Office Cleaning",
+      "description": "DEMO description — desks, kitchens and washrooms on an agreed schedule.",
+      "icon": "badgeCheck"
+    },
+    {
+      "name": "Post-Renovation Clean",
+      "description": "DEMO description — dust, film and builder's debris after the trades leave.",
+      "icon": "wrench"
+    },
+    {
+      "name": "Window & Interior Glass",
+      "description": "DEMO description — interior glass, sills and frames.",
+      "icon": "sparkles"
+    }
+  ],
+  "about_paragraphs": [
+    "DEMO copy — replace with the owner's real story: who cleans, how the team is trained, and the areas covered."
+  ],
+  "highlights": ["DEMO highlight — replace"],
+  "trade_data": {
+    "packages": [
+      {
+        "name": "Standard clean",
+        "price": "$120",
+        "includes": ["Kitchen surfaces & outside appliances", "Bathrooms", "Floors vacuumed & mopped", "Dusting & mirrors"]
+      },
+      {
+        "name": "Deep clean",
+        "price": "$220",
+        "featured": true,
+        "includes": ["Everything in Standard", "Inside oven & fridge", "Skirting boards & vents", "Inside cupboards", "Limescale treatment"]
+      },
+      {
+        "name": "Move-in / move-out",
+        "price": "$280",
+        "includes": ["Everything in Deep clean", "Inside all cupboards", "Walls spot-cleaned", "Final walkthrough with you"]
+      }
+    ],
+    "checklist": [
+      "Kitchen benches degreased",
+      "Sink and tap polished",
+      "Bathroom sanitised top to bottom",
+      "Mirrors and glass streak-free",
+      "Floors vacuumed then mopped",
+      "Bins emptied and relined",
+      "Light switches and handles wiped",
+      "Doors, frames and skirting dusted"
+    ],
+    "serviceAreas": ["Riverton", "Eastvale", "Millbrook"]
+  }
+}

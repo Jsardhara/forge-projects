@@ -1,0 +1,79 @@
+{
+  "demo": true,
+  "trade": "auto_repair",
+  "business_name": "Northside Auto Works",
+  "slug": "demo-auto-repair",
+  "location": "Riverton, PA",
+  "street": "1200 Demo Avenue",
+  "phone": "(000) 000-0000",
+  "email": "",
+  "hours": "Mon – Fri: 7:30 AM – 5:30 PM; Sat: 8:00 AM – 12:00 PM; Sun: Closed",
+  "services": [
+    "Oil & Filter Change",
+    "Brake Service",
+    "Wheel Alignment",
+    "Battery & Electrical",
+    "A/C Service",
+    "State Inspection"
+  ],
+  "service_details": [
+    {
+      "name": "Oil & Filter Change",
+      "description": "DEMO description — conventional or full synthetic, with a fluid check on the way out.",
+      "price": "$59–89",
+      "icon": "droplet"
+    },
+    {
+      "name": "Brake Service",
+      "description": "DEMO description — pads, rotors and fluid, quoted after we measure the wear.",
+      "price": "$149–349",
+      "icon": "wrench"
+    },
+    {
+      "name": "Wheel Alignment",
+      "description": "DEMO description — four-wheel alignment for a car that pulls or eats tyres.",
+      "price": "$99–139",
+      "icon": "car"
+    },
+    {
+      "name": "Battery & Electrical",
+      "description": "DEMO description — battery test, alternator and starter diagnosis.",
+      "price": "$45–220",
+      "icon": "zap"
+    },
+    {
+      "name": "A/C Service",
+      "description": "DEMO description — leak check, recharge and cabin filter.",
+      "price": "$89–179",
+      "icon": "sparkles"
+    },
+    {
+      "name": "State Inspection",
+      "description": "DEMO description — safety and emissions inspection while you wait.",
+      "price": "$45",
+      "icon": "shield"
+    }
+  ],
+  "about_paragraphs": [
+    "DEMO copy — replace with the shop's real story: who runs it, how long it has been open, and what it is known for.",
+    "DEMO copy — one more paragraph on how jobs are quoted and how customers are kept informed."
+  ],
+  "highlights": ["DEMO highlight — replace", "DEMO highlight — replace"],
+  "trade_data": {
+    "priceRanges": [
+      { "service": "Oil & filter change", "price": "$59–89", "note": "Conventional to full synthetic (DEMO)" },
+      { "service": "Brake pads & rotors", "price": "$149–349", "note": "Per axle, quoted after inspection (DEMO)" },
+      { "service": "Four-wheel alignment", "price": "$99–139" },
+      { "service": "Battery test & replace", "price": "$45 test / $120–220 fitted" },
+      { "service": "A/C leak check & recharge", "price": "$89–179" },
+      { "service": "State inspection", "price": "$45", "note": "Repairs quoted separately (DEMO)" }
+    ],
+    "tow": {
+      "available": true,
+      "number": "(000) 000-0000",
+      "href": "+10000000000",
+      "note": "Local tows within 15 miles (DEMO). Call the shop and we will arrange it."
+    },
+    "serviceAreas": ["Riverton", "Eastvale", "Millbrook"]
+  }
+}

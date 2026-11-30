@@ -1,0 +1,69 @@
+{
+  "demo": true,
+  "trade": "plumbing",
+  "business_name": "Riverton Plumbing Co.",
+  "slug": "demo-plumbing",
+  "location": "Riverton, PA",
+  "street": "44 Demo Road",
+  "phone": "(000) 000-0000",
+  "email": "",
+  "hours": "Mon – Fri: 7:00 AM – 6:00 PM; Sat: 8:00 AM – 2:00 PM; Emergencies: 24/7",
+  "services": [
+    "Emergency Leaks & Bursts",
+    "Drain Clearing",
+    "Water Heater Repair & Replace",
+    "Repiping",
+    "Fixture Installation",
+    "Sewer Camera Inspection"
+  ],
+  "service_details": [
+    {
+      "name": "Emergency Leaks & Bursts",
+      "description": "DEMO description — burst pipe or active leak, same-day response.",
+      "price": "call for pricing",
+      "icon": "droplet"
+    },
+    {
+      "name": "Drain Clearing",
+      "description": "DEMO description — blocked sinks, showers and main lines cleared and tested.",
+      "price": "from $129",
+      "icon": "wrench"
+    },
+    {
+      "name": "Water Heater Repair & Replace",
+      "description": "DEMO description — repair first where it makes sense, replacement quoted clearly.",
+      "price": "quoted per job",
+      "icon": "zap"
+    },
+    {
+      "name": "Repiping",
+      "description": "DEMO description — whole-home or partial repipe in copper or PEX.",
+      "price": "quoted per property",
+      "icon": "wrench"
+    },
+    {
+      "name": "Fixture Installation",
+      "description": "DEMO description — taps, toilets, showers and dishwashers installed.",
+      "price": "from $95",
+      "icon": "package"
+    },
+    {
+      "name": "Sewer Camera Inspection",
+      "description": "DEMO description — find the problem before anyone digs.",
+      "price": "from $185",
+      "icon": "eye"
+    }
+  ],
+  "about_paragraphs": [
+    "DEMO copy — replace with the owner's real story: who answers the phone, how long the firm has served the area, and how jobs are priced."
+  ],
+  "highlights": ["DEMO highlight — replace"],
+  "trade_data": {
+    "emergency": {
+      "available": true,
+      "hours": "24/7 (DEMO)",
+      "note": "Burst pipe or no water? Call the emergency line — a plumber answers, not a machine."
+    },
+    "serviceAreas": ["Riverton", "Eastvale", "Millbrook", "Cedar Hollow"]
+  }
+}

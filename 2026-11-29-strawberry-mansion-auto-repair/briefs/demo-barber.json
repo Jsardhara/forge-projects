@@ -1,0 +1,79 @@
+{
+  "demo": true,
+  "trade": "barber",
+  "business_name": "Cooper & Blade Barbers",
+  "slug": "demo-barber",
+  "location": "Riverton, PA",
+  "street": "18 Demo Street",
+  "phone": "(000) 000-0000",
+  "email": "",
+  "hours": "Tue – Fri: 9:00 AM – 7:00 PM; Sat: 8:00 AM – 4:00 PM; Sun – Mon: Closed",
+  "services": [
+    "Skin Fade",
+    "Classic Cut",
+    "Beard Trim & Line-Up",
+    "Hot Towel Shave",
+    "Kids Cut",
+    "Cut & Beard"
+  ],
+  "service_details": [
+    {
+      "name": "Skin Fade",
+      "description": "DEMO description — clipper and razor fade, styled and finished.",
+      "price": "$35",
+      "icon": "scissors"
+    },
+    {
+      "name": "Classic Cut",
+      "description": "DEMO description — scissor cut with a wash and blow-dry.",
+      "price": "$30",
+      "icon": "scissors"
+    },
+    {
+      "name": "Beard Trim & Line-Up",
+      "description": "DEMO description — shape, trim and a clean line on the cheeks and neck.",
+      "price": "$18",
+      "icon": "smile"
+    },
+    {
+      "name": "Hot Towel Shave",
+      "description": "DEMO description — towel, lather and a straight razor finish.",
+      "price": "$32",
+      "icon": "sparkles"
+    },
+    {
+      "name": "Kids Cut",
+      "description": "DEMO description — under-12 cut, no rush, no clipper surprises.",
+      "price": "$22",
+      "icon": "users"
+    },
+    {
+      "name": "Cut & Beard",
+      "description": "DEMO description — the full reset: cut plus beard shape.",
+      "price": "$48",
+      "icon": "star"
+    }
+  ],
+  "gallery": [
+    { "src": "/images/placeholder-1.png", "alt": "DEMO cut — skin fade, place real photo here" },
+    { "src": "/images/placeholder-2.png", "alt": "DEMO cut — classic scissor cut, place real photo here" },
+    { "src": "/images/placeholder-3.png", "alt": "DEMO cut — beard line-up, place real photo here" },
+    { "src": "/images/placeholder-4.png", "alt": "DEMO cut — kids cut, place real photo here" }
+  ],
+  "about_paragraphs": [
+    "DEMO copy — replace with the shop's real story: the barbers, the chairs, how long the shop has been on the street."
+  ],
+  "highlights": ["DEMO highlight — replace"],
+  "trade_data": {
+    "priceRanges": [
+      { "service": "Skin fade", "price": "$35" },
+      { "service": "Classic cut", "price": "$30" },
+      { "service": "Beard trim & line-up", "price": "$18" },
+      { "service": "Hot towel shave", "price": "$32" },
+      { "service": "Kids cut (under 12)", "price": "$22" },
+      { "service": "Cut & beard", "price": "$48" }
+    ],
+    "walkInNote": "Walk-ins welcome Tue–Thu before 2 PM, while a chair is free (DEMO).",
+    "bookingNote": "Book online through the shop's app once the link is confirmed — until then call the shop (DEMO)."
+  }
+}

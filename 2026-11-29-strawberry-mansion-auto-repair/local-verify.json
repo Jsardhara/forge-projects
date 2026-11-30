@@ -1,0 +1,90 @@
+{
+  "url": "http://127.0.0.1:3417",
+  "status": 200,
+  "bytes": 54172,
+  "title": "Strawberry Mansion Auto Repair | Auto Repair in Philadelphia, PA",
+  "schema_type": "AutoRepair",
+  "checks": [
+    {
+      "check": "http_200",
+      "ok": true,
+      "detail": "status=200",
+      "required": true
+    },
+    {
+      "check": "title_present",
+      "ok": true,
+      "detail": "64 chars: Strawberry Mansion Auto Repair | Auto Repair in Philadelphia, PA",
+      "required": true
+    },
+    {
+      "check": "title_matches",
+      "ok": true,
+      "detail": "expected to contain 'Strawberry Mansion Auto Repair'",
+      "required": true
+    },
+    {
+      "check": "meta_description",
+      "ok": true,
+      "detail": "92 chars",
+      "required": true
+    },
+    {
+      "check": "og_title",
+      "ok": true,
+      "detail": "Strawberry Mansion Auto Repair | Auto Repair in Philadelphia",
+      "required": true
+    },
+    {
+      "check": "og_description",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "check": "viewport_meta",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "check": "single_h1",
+      "ok": true,
+      "detail": "found 1",
+      "required": true
+    },
+    {
+      "check": "jsonld_present",
+      "ok": true,
+      "detail": "1 block(s)",
+      "required": true
+    },
+    {
+      "check": "jsonld_typed",
+      "ok": true,
+      "detail": "AutoRepair",
+      "required": true
+    },
+    {
+      "check": "jsonld_has_address",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "check": "images_have_alt",
+      "ok": true,
+      "detail": "0/0 without alt",
+      "required": false
+    },
+    {
+      "check": "noindex",
+      "ok": true,
+      "detail": "robots=noindex, nofollow",
+      "required": true
+    }
+  ],
+  "passed": 13,
+  "total": 13,
+  "required_failures": []
+}

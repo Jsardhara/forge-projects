@@ -2,3 +2,7 @@ __pycache__/
 .env
 .env-example
 *.egg-info/
+
+# Failed-run site backups are kept on disk for forensics but never committed
+# (H-30, 2026-11-30: a 604 MB .bak with its own node_modules). Ignored, not deleted.
+*.bak/
