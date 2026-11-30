@@ -1,0 +1,95 @@
+    1: """An append-only changelog, so a price cut is a dated event rather than a vibe."""
+       
+    1: from __future__ import annotations
+       
+    1: import json
+    1: import os
+       
+    1: from .diff import CHANGED, RENAMED, UNCHANGED
+       
+       #: Event identity. Two events with the same values on the same date are one event.
+    1: FIELDS = (
+           "date", "sheet", "kind", "model", "old_model", "vendor", "serving", "tier",
+           "token_class", "old_usd_per_1m", "new_usd_per_1m", "pct", "note",
+       )
+       
+       
+    2: class ChangelogError(Exception):
+    1:     """The changelog on disk is not the shape this tool writes."""
+       
+       
+    1: def _identity(event):
+  448:     return tuple(event.get(field) for field in FIELDS)
+       
+       
+    1: def read_changelog(path) -> list:
+   21:     if not os.path.exists(path):
+   11:         return []
+   10:     try:
+   20:         with open(path, "r", encoding="utf-8") as handle:
+   10:             lines = handle.read().splitlines()
+           except OSError as exc:
+               raise ChangelogError(f"could not read changelog {path}: {exc}") from None
+   10:     events = []
+   23:     for number, line in enumerate(lines, start=1):
+   15:         if not line.strip():
+    2:             continue
+   13:         try:
+   13:             event = json.loads(line)
+    1:         except json.JSONDecodeError as exc:
+    1:             raise ChangelogError(f"{path} line {number} is not JSON: {exc}") from None
+   12:         if not isinstance(event, dict):
+    1:             raise ChangelogError(f"{path} line {number} is not a JSON object")
+   11:         events.append(event)
+    8:     return events
+       
+       
+    1: def _events_for(result, date):
+   27:     for row in result.rows:
+   14:         if row.kind == UNCHANGED:
+    2:             continue
+   12:         base = {
+   12:             "date": date,
+   12:             "sheet": result.sheet,
+   12:             "kind": row.kind,
+   12:             "model": row.model,
+   12:             "old_model": row.old_model,
+   12:             "vendor": row.vendor,
+   12:             "serving": row.serving,
+   12:             "tier": row.tier,
+   12:             "note": row.note,
+               }
+   12:         if row.kind in (CHANGED, RENAMED) and row.classes:
+   19:             for change in row.classes:
+   20:                 yield dict(base, token_class=change.token_class,
+   10:                            old_usd_per_1m=change.old_usd,
+   10:                            new_usd_per_1m=change.new_usd,
+   10:                            pct=change.pct)
+    9:             continue
+    6:         yield dict(base, token_class=None, old_usd_per_1m=None,
+    3:                    new_usd_per_1m=None, pct=None)
+       
+       
+    1: def append_changelog(path, date, result) -> int:
+           """Append any event not already present. Returns how many were written."""
+   16:     existing = {_identity(event) for event in read_changelog(path)}
+   13:     fresh = []
+   26:     for event in _events_for(result, date):
+   13:         identity = _identity(event)
+   13:         if identity in existing:
+    2:             continue
+   11:         existing.add(identity)
+   11:         fresh.append(event)
+   13:     if not fresh:
+    3:         return 0
+   10:     separator = ""
+   10:     if os.path.exists(path) and os.path.getsize(path) > 0:
+    2:         with open(path, "rb") as handle:
+    1:             handle.seek(-1, os.SEEK_END)
+    1:             if handle.read(1) != b"\n":
+                       separator = "\n"
+   20:     with open(path, "a", encoding="utf-8") as handle:
+   10:         handle.write(separator)
+   21:         for event in fresh:
+   11:             handle.write(json.dumps(event, sort_keys=True) + "\n")
+   10:     return len(fresh)

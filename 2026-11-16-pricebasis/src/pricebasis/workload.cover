@@ -1,0 +1,57 @@
+    1: """Cost per unit of work, from a declared workload mix and nothing else."""
+       
+    1: from __future__ import annotations
+       
+    1: from .model import TOKEN_CLASSES
+       
+       
+    2: class WorkloadError(ValueError):
+    1:     """A workload mix could not be parsed."""
+       
+       
+    1: def parse_workload(spec: str) -> dict:
+           """Parse ``input=20000,cached_input=80000,output=8000`` into token counts."""
+   11:     if spec is None:
+    1:         raise WorkloadError("workload: nothing given")
+   10:     workload = {}
+   21:     for chunk in str(spec).split(","):
+   16:         chunk = chunk.strip()
+   16:         if not chunk:
+    2:             continue
+   14:         if "=" not in chunk:
+    2:             raise WorkloadError(
+    1:                 f"workload: {chunk!r} is not class=count (classes: {', '.join(TOKEN_CLASSES)})")
+   13:         name, _, raw = chunk.partition("=")
+   13:         name = name.strip()
+   13:         if name not in TOKEN_CLASSES:
+    2:             raise WorkloadError(
+    1:                 f"workload: {name!r} is not a token class (classes: {', '.join(TOKEN_CLASSES)})")
+   12:         try:
+   12:             count = int(raw.strip())
+    2:         except ValueError:
+    2:             raise WorkloadError(f"workload: {raw.strip()!r} is not a whole number of tokens") from None
+   10:         if count < 0:
+    1:             raise WorkloadError(f"workload: {name} cannot be negative")
+    9:         workload[name] = count
+    5:     if not workload:
+    1:         raise WorkloadError("workload: no token classes given")
+    4:     return workload
+       
+       
+    1: def cost_per_task(usd_per_1m, workload):
+           """USD for one task under ``workload``, or None if a needed class is unpriced.
+       
+           A class the row does not price is never substituted with another class's
+           price and never read as zero -- either of those would invent a saving.
+           """
+   23:     if not workload:
+    1:         return None
+   22:     total = 0.0
+   67:     for token_class, tokens in workload.items():
+   52:         if not tokens:
+    1:             continue
+   51:         price = usd_per_1m.get(token_class)
+   51:         if price is None:
+    7:             return None
+   44:         total += tokens * price / 1_000_000.0
+   15:     return total

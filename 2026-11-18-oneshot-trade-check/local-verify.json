@@ -1,0 +1,90 @@
+{
+  "url": "http://127.0.0.1:3417",
+  "status": 200,
+  "bytes": 66482,
+  "title": "Cooper & Blade Barbers | Skin Fade in Riverton, PA",
+  "schema_type": "HairSalon",
+  "checks": [
+    {
+      "check": "http_200",
+      "ok": true,
+      "detail": "status=200",
+      "required": true
+    },
+    {
+      "check": "title_present",
+      "ok": true,
+      "detail": "50 chars: Cooper & Blade Barbers | Skin Fade in Riverton, PA",
+      "required": true
+    },
+    {
+      "check": "title_matches",
+      "ok": true,
+      "detail": "expected to contain 'Cooper & Blade Barbers'",
+      "required": true
+    },
+    {
+      "check": "meta_description",
+      "ok": true,
+      "detail": "94 chars",
+      "required": true
+    },
+    {
+      "check": "og_title",
+      "ok": true,
+      "detail": "Cooper & Blade Barbers | Skin Fade in Riverton, PA",
+      "required": true
+    },
+    {
+      "check": "og_description",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "check": "viewport_meta",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "check": "single_h1",
+      "ok": true,
+      "detail": "found 1",
+      "required": true
+    },
+    {
+      "check": "jsonld_present",
+      "ok": true,
+      "detail": "1 block(s)",
+      "required": true
+    },
+    {
+      "check": "jsonld_typed",
+      "ok": true,
+      "detail": "HairSalon",
+      "required": true
+    },
+    {
+      "check": "jsonld_has_address",
+      "ok": true,
+      "detail": "",
+      "required": true
+    },
+    {
+      "check": "images_have_alt",
+      "ok": true,
+      "detail": "0/4 without alt",
+      "required": false
+    },
+    {
+      "check": "noindex",
+      "ok": true,
+      "detail": "robots=noindex, nofollow",
+      "required": true
+    }
+  ],
+  "passed": 13,
+  "total": 13,
+  "required_failures": []
+}

@@ -1,0 +1,132 @@
+    1: """The changelog: a dated event, written once."""
+       
+    1: from __future__ import annotations
+       
+    1: import json
+    1: import os
+    1: import tempfile
+    1: import unittest
+       
+    1: import fixtures
+    1: from pricebasis.changelog import ChangelogError, append_changelog, read_changelog
+    1: from pricebasis.diff import compare
+    1: from pricebasis.sheet import load_native
+       
+       
+    1: def snap(rows, **kw):
+   18:     return load_native(fixtures.sheet(rows, **kw))
+       
+       
+    2: class TestAppend(unittest.TestCase):
+    1:     def setUp(self):
+    9:         self.dir = tempfile.mkdtemp(prefix="pb-log-")
+    9:         self.path = os.path.join(self.dir, "prices.jsonl")
+       
+    1:     def test_one_event_per_changed_token_class(self):
+    2:         result = compare(
+    1:             snap([fixtures.row("m1", input=3.0, output=15.0)]),
+    1:             snap([fixtures.row("m1", input=1.5, output=7.5)]),
+               )
+    1:         written = append_changelog(self.path, "2026-11-16", result)
+    1:         self.assertEqual(written, 2)
+    1:         events = read_changelog(self.path)
+    3:         self.assertEqual([e["token_class"] for e in events], ["input", "output"])
+    1:         self.assertEqual(events[0]["old_usd_per_1m"], 3.0)
+    1:         self.assertEqual(events[0]["new_usd_per_1m"], 1.5)
+    1:         self.assertEqual(events[0]["date"], "2026-11-16")
+    1:         self.assertEqual(events[0]["kind"], "CHANGED")
+       
+    1:     def test_a_retired_model_is_one_row_level_event(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0), fixtures.row("m2", input=1.0)]),
+    1:                          snap([fixtures.row("m1", input=3.0)]))
+    1:         self.assertEqual(append_changelog(self.path, "2026-11-16", result), 1)
+    1:         event = read_changelog(self.path)[0]
+    1:         self.assertEqual(event["kind"], "RETIRED")
+    1:         self.assertEqual(event["model"], "m2")
+    1:         self.assertIsNone(event["token_class"])
+       
+    1:     def test_a_rebase_is_one_event_with_no_numbers(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=6.0, tier="above:200000")]))
+    1:         self.assertEqual(append_changelog(self.path, "2026-11-16", result), 1)
+    1:         event = read_changelog(self.path)[0]
+    1:         self.assertEqual(event["kind"], "REBASED")
+    1:         self.assertIsNone(event["new_usd_per_1m"])
+    1:         self.assertIsNone(event["pct"])
+       
+    1:     def test_a_rename_records_the_previous_id(self):
+    2:         result = compare(snap([fixtures.row("fable-5", input=3.0)]),
+    1:                          snap([fixtures.row("gpt-5.6-sol", input=3.0)]),
+    1:                          aliases={"fable-5": "gpt-5.6-sol"})
+    1:         append_changelog(self.path, "2026-11-16", result)
+    1:         event = read_changelog(self.path)[0]
+    1:         self.assertEqual(event["kind"], "RENAMED")
+    1:         self.assertEqual(event["old_model"], "fable-5")
+    1:         self.assertEqual(event["model"], "gpt-5.6-sol")
+       
+    1:     def test_an_unchanged_sheet_writes_nothing(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=3.0)]))
+    1:         self.assertEqual(append_changelog(self.path, "2026-11-16", result), 0)
+    1:         self.assertFalse(os.path.exists(self.path))
+       
+    1:     def test_running_the_same_diff_twice_appends_nothing_the_second_time(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=1.5)])
+    1:         first = append_changelog(self.path, "2026-11-16", compare(old, new))
+    2:         with open(self.path, "rb") as handle:
+    1:             before = handle.read()
+    1:         second = append_changelog(self.path, "2026-11-16", compare(old, new))
+    2:         with open(self.path, "rb") as handle:
+    1:             after = handle.read()
+    1:         self.assertEqual((first, second), (1, 0))
+    1:         self.assertEqual(before, after)
+       
+    1:     def test_a_repeat_reports_how_many_were_already_present(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=1.5)])
+    1:         append_changelog(self.path, "2026-11-16", compare(old, new))
+    1:         self.assertEqual(append_changelog(self.path, "2026-11-16", compare(old, new)), 0)
+       
+    1:     def test_a_different_day_is_a_separate_event(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=1.5)])
+    1:         append_changelog(self.path, "2026-11-16", compare(old, new))
+    1:         self.assertEqual(append_changelog(self.path, "2026-11-17", compare(old, new)), 1)
+       
+    1:     def test_events_are_one_json_object_per_line(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=1.5)]))
+    1:         append_changelog(self.path, "2026-11-16", result)
+    2:         with open(self.path, encoding="utf-8") as handle:
+    2:             lines = [line for line in handle.read().splitlines() if line.strip()]
+    1:         self.assertEqual(len(lines), 1)
+    1:         self.assertIsInstance(json.loads(lines[0]), dict)
+       
+       
+    2: class TestRead(unittest.TestCase):
+    1:     def setUp(self):
+    4:         self.dir = tempfile.mkdtemp(prefix="pb-log2-")
+    4:         self.path = os.path.join(self.dir, "prices.jsonl")
+       
+    1:     def test_a_missing_file_reads_as_empty(self):
+    1:         self.assertEqual(read_changelog(self.path), [])
+       
+    1:     def test_blank_lines_are_skipped(self):
+    1:         fixtures.write_text(self.dir, "prices.jsonl", '{"a": 1}\n\n   \n{"a": 2}\n')
+    1:         self.assertEqual(len(read_changelog(self.path)), 2)
+       
+    1:     def test_a_malformed_line_names_its_line_number(self):
+    1:         fixtures.write_text(self.dir, "prices.jsonl", '{"a": 1}\n{oops\n')
+    2:         with self.assertRaises(ChangelogError) as caught:
+    1:             read_changelog(self.path)
+    1:         self.assertIn("line 2", str(caught.exception))
+       
+    1:     def test_a_non_object_line_is_refused(self):
+    1:         fixtures.write_text(self.dir, "prices.jsonl", "[1, 2]\n")
+    2:         with self.assertRaises(ChangelogError):
+    1:             read_changelog(self.path)
+       
+       
+    1: if __name__ == "__main__":
+           unittest.main()

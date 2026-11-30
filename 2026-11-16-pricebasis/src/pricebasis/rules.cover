@@ -1,0 +1,144 @@
+    1: """Named rules. Severity is the worst single finding; the score never changes one."""
+       
+    1: from __future__ import annotations
+       
+    1: from dataclasses import dataclass
+       
+    1: from .diff import ADDED, CHANGED, REBASED, RENAMED, RETIRED
+    1: from .units import format_pct, format_per_1m
+       
+    1: FLAG = "FLAG"
+    1: WARN = "WARN"
+    1: INFO = "INFO"
+       
+    1: RULES = {
+    1:     "PB-001": ("PRICE_UP", FLAG, "a price rose on a token class"),
+    1:     "PB-002": ("PRICE_DOWN", INFO, "a price fell on a token class"),
+    1:     "PB-003": ("REBASED", FLAG, "the basis moved, so no percentage is computed"),
+    1:     "PB-004": ("RETIRED", WARN, "a model is gone from the sheet"),
+    1:     "PB-005": ("ADDED", INFO, "a model is new in the sheet"),
+    1:     "PB-006": ("RENAMED", INFO, "a model id changed and continuity was assumed"),
+    2:     "PB-007": ("WORK_COST_UNMEASURABLE", WARN,
+    1:                "the declared workload needs a class this row does not price"),
+    2:     "PB-008": ("VENDOR_CLAIM_UNCOMPARABLE", INFO,
+    1:                "a vendor-claimed task cost is carried and excluded from ranking"),
+    1:     "PB-009": ("UNIT_UNMEASURED", WARN, "a row's basis could not be converted"),
+       }
+       
+       
+    3: @dataclass(frozen=True)
+    2: class Finding:
+    1:     rule: str
+    1:     severity: str
+    1:     message: str
+       
+    2:     @property
+    2:     def name(self) -> str:
+    1:         return RULES[self.rule][0]
+       
+       
+    1: def _finding(rule, message):
+   33:     return Finding(rule=rule, severity=RULES[rule][1], message=message)
+       
+       
+    1: def evaluate(result) -> tuple:
+           """Turn a CompareResult into findings, in rule order."""
+   27:     findings = []
+   27:     findings.extend(_price_direction(result))
+   27:     findings.extend(_basis(result))
+   27:     findings.extend(_lifecycle(result))
+   27:     findings.extend(_work_cost(result))
+   27:     findings.extend(_vendor_claims(result))
+   27:     findings.extend(_unmeasured(result))
+   27:     return tuple(findings)
+       
+       
+    1: def _price_direction(result):
+   27:     found = []
+   61:     for row in result.rows:
+   34:         if row.kind not in (CHANGED, RENAMED):
+   15:             continue
+   38:         for change in row.classes:
+   19:             if change.pct is None:
+    1:                 continue
+   18:             rule = "PB-001" if change.pct > 0 else "PB-002"
+   36:             found.append(_finding(
+   18:                 rule,
+   36:                 f"{row.model} {change.token_class}: "
+   18:                 f"{format_per_1m(change.old_usd)} -> {format_per_1m(change.new_usd)} "
+   18:                 f"USD/1M ({format_pct(change.pct)})",
+                   ))
+   27:     return found
+       
+       
+    1: def _basis(result):
+   54:     return [
+    2:         _finding("PB-003", f"{row.model} {row.serving}/{row.tier}: {row.note}")
+   56:         for row in result.by_kind(REBASED)
+           ]
+       
+       
+    1: def _lifecycle(result):
+   27:     found = []
+   30:     for row in result.by_kind(RETIRED):
+    6:         found.append(_finding(
+    3:             "PB-004",
+    3:             f"{row.model} ({row.serving}/{row.tier}) is gone from the new sheet; "
+                   "anything pinned to this id will fail to resolve",
+               ))
+   28:     for row in result.by_kind(ADDED):
+    2:         found.append(_finding(
+    1:             "PB-005",
+    1:             f"{row.model} ({row.serving}/{row.tier}) is new in this sheet",
+               ))
+   29:     for row in result.by_kind(RENAMED):
+    2:         previous = row.old_model or row.model
+    4:         found.append(_finding(
+    2:             "PB-006",
+    2:             f"{previous} -> {row.model}: continuity assumed on the new id, so the "
+                   "prices were compared across the rename rather than booked as a "
+                   "retirement plus an arrival",
+               ))
+   27:     return found
+       
+       
+    1: def _work_cost(result):
+   27:     if not result.workload:
+   23:         return []
+    4:     found = []
+    8:     for row in result.rows:
+    4:         if row.kind not in (CHANGED, RENAMED):
+    1:             continue
+    3:         if row.work_pct is not None:
+    1:             continue
+    4:         found.append(_finding(
+    2:             "PB-007",
+    2:             f"{row.model}: cost per task is not measurable -- the declared workload "
+                   "needs a token class this row does not price, and no class is "
+                   "substituted for another",
+               ))
+    4:     return found
+       
+       
+    1: def _vendor_claims(result):
+   27:     found = []
+   27:     seen = set()
+   61:     for row in result.rows:
+   34:         if row.vendor_claimed_task_cost is None or row.model in seen:
+   33:             continue
+    1:         seen.add(row.model)
+    2:         found.append(_finding(
+    1:             "PB-008",
+    2:             f"{row.model}: vendor-claimed task cost "
+    1:             f"{row.vendor_claimed_task_cost} is carried as a claim and excluded "
+                   "from ranking -- vendor task definitions are not comparable, so it is "
+                   "not comparable with any other vendor's figure",
+               ))
+   27:     return found
+       
+       
+    1: def _unmeasured(result):
+   54:     return [
+    4:         _finding("PB-009", f"{row.model}: {row.unmeasured}")
+   58:         for row in result.unmeasured
+           ]

@@ -1,0 +1,88 @@
+    1: """Units and basis.
+       
+       A price is a number plus a basis. This module owns the number-to-USD-per-1M
+       conversion and the named basis, and it returns ``None`` -- never a guess -- when
+       the basis is not convertible.
+       """
+       
+    1: from __future__ import annotations
+       
+    1: from dataclasses import dataclass
+       
+    1: PER_TOKEN = "per_token"
+    1: PER_1K_TOKENS = "per_1k_tokens"
+    1: PER_1M_TOKENS = "per_1m_tokens"
+    1: PER_CHARACTER = "per_character"
+       
+    1: SUPPORTED_UNITS = (PER_TOKEN, PER_1K_TOKENS, PER_1M_TOKENS, PER_CHARACTER)
+       
+       #: Multiplier that turns a value in ``unit`` into USD per 1,000,000 tokens.
+    1: _SCALE_TO_1M = {
+    1:     PER_TOKEN: 1_000_000.0,
+    1:     PER_1K_TOKENS: 1_000.0,
+    1:     PER_1M_TOKENS: 1.0,
+       }
+       
+    1: SERVING_STANDARD = "standard"
+    1: SERVINGS = (SERVING_STANDARD, "batch", "priority", "flex")
+    1: TIER_BASE = "base"
+       
+       
+    1: def to_per_1m(value, unit, chars_per_token=None):
+           """Return ``value`` expressed in USD per 1M tokens, or None if not convertible.
+       
+           ``None`` is the answer for an unstated unit, an unknown unit, a non-numeric
+           value, and a per-character price with no declared characters-per-token
+           ratio. A zero value is a measurement and is returned as ``0.0``.
+           """
+  214:     if isinstance(value, bool) or not isinstance(value, (int, float)):
+    1:         return None
+  213:     if unit is None:
+    1:         return None
+  212:     if unit == PER_CHARACTER:
+    5:         if chars_per_token is None:
+    1:             return None
+    4:         if isinstance(chars_per_token, bool) or not isinstance(chars_per_token, (int, float)):
+                   return None
+    4:         if chars_per_token <= 0:
+    1:             return None
+    3:         return round(float(value) * float(chars_per_token) * 1_000_000.0, 12)
+  207:     scale = _SCALE_TO_1M.get(unit)
+  207:     if scale is None:
+    1:         return None
+  206:     return round(float(value) * scale, 12)
+       
+       
+    3: @dataclass(frozen=True)
+    2: class Basis:
+    1:     """What a number means. ``unit`` and ``currency`` may be None: unstated."""
+       
+    1:     unit: str | None
+    1:     currency: str | None
+    1:     serving: str = SERVING_STANDARD
+    1:     tier: str = TIER_BASE
+       
+    1:     def describe(self) -> str:
+    1:         unit = self.unit or "unit-unstated"
+    1:         currency = self.currency or "currency-unstated"
+    1:         return f"{unit} {currency} serving={self.serving} tier={self.tier}"
+       
+    2:     @property
+    2:     def is_convertible(self) -> bool:
+               """Whether the basis alone permits arithmetic (a ratio is checked later)."""
+               return self.unit in SUPPORTED_UNITS and self.currency is not None
+       
+       
+    1: def format_per_1m(value) -> str:
+           """Render a per-1M price; an unmeasurable one renders as a word, never 0."""
+   47:     if value is None:
+    1:         return "UNMEASURED"
+   46:     if abs(value) < 1.0:
+    7:         return f"{value:.4f}"
+   39:     return f"{value:.2f}"
+       
+       
+    1: def format_pct(value) -> str:
+   23:     if value is None:
+               return "UNMEASURED"
+   23:     return f"{value:+.1f}%"

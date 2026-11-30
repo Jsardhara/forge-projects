@@ -1,0 +1,90 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { SiteConfig } from "./site-types";
+
+/**
+ * Validates site.config.ts when the site is built.
+ *
+ * Called from `app/layout.tsx`, so `next build` aborts with a readable message
+ * if the config is incomplete or points at an image that does not exist.
+ * A broken site must never reach a deploy.
+ */
+export function validateSite(site: SiteConfig): void {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  const required: [string, string | undefined][] = [
+    ["date", site.date],
+    ["slug", site.slug],
+    ["brand.name", site.brand?.name],
+    ["seo.title", site.seo?.title],
+    ["seo.description", site.seo?.description],
+    ["seo.schemaType", site.seo?.schemaType],
+    ["contact.phoneDisplay", site.contact?.phoneDisplay],
+    ["contact.phoneHref", site.contact?.phoneHref],
+    ["contact.address.locality", site.contact?.address?.locality],
+    ["hero.headline", site.hero?.headline],
+    ["hero.subheadline", site.hero?.subheadline],
+    ["services.heading", site.services?.heading],
+    ["about.heading", site.about?.heading],
+  ];
+
+  for (const [label, value] of required) {
+    if (!value || !String(value).trim()) errors.push(`${label} is empty`);
+  }
+
+  if (site.slug && !/^[a-z0-9][a-z0-9-]*$/.test(site.slug)) {
+    errors.push(`slug must be lowercase kebab-case, got "${site.slug}"`);
+  }
+  if (site.contact?.phoneHref && !/^\+?[0-9]{7,15}$/.test(site.contact.phoneHref)) {
+    errors.push(
+      `contact.phoneHref must be digits (with optional +), got "${site.contact.phoneHref}"`,
+    );
+  }
+  if (site.seo?.title && site.seo.title.length > 70) {
+    warnings.push(`seo.title is ${site.seo.title.length} chars (aim <= 60)`);
+  }
+  if (site.seo?.description && site.seo.description.length > 165) {
+    warnings.push(
+      `seo.description is ${site.seo.description.length} chars (aim 140-160)`,
+    );
+  }
+
+  for (const [key, value] of Object.entries(site.colors ?? {})) {
+    if (typeof value !== "string" || !value.trim()) {
+      errors.push(`colors.${key} is empty`);
+    } else if (key !== "radius" && !/^(#[0-9a-f]{3,8}|oklch\(.+\))$/i.test(value)) {
+      errors.push(`colors.${key} should be a hex or oklch colour, got "${value}"`);
+    }
+  }
+
+  if (site.sections?.services && !site.services?.items?.length) {
+    errors.push("section 'services' is enabled but services.items is empty");
+  }
+  if (site.sections?.about && !site.about?.paragraphs?.length) {
+    errors.push("section 'about' is enabled but about.paragraphs is empty");
+  }
+  if (site.sections?.gallery && !site.gallery?.items?.length) {
+    errors.push("section 'gallery' is enabled but gallery.items is empty");
+  }
+
+  // Every image the config points at must exist on disk before we deploy.
+  for (const item of site.gallery?.items ?? []) {
+    if (!item.src) {
+      errors.push("gallery item has no src");
+      continue;
+    }
+    const diskPath = path.join(process.cwd(), "public", item.src.replace(/^\//, ""));
+    if (!fs.existsSync(diskPath)) {
+      errors.push(`gallery image missing on disk: public${item.src}`);
+    }
+    if (!item.alt) warnings.push(`gallery image has no alt text: ${item.src}`);
+  }
+
+  for (const w of warnings) console.warn(`[site.config] warn: ${w}`);
+  if (errors.length) {
+    throw new Error(
+      `Invalid src/site.config.ts:\n  - ${errors.join("\n  - ")}`,
+    );
+  }
+}

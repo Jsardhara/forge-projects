@@ -1,0 +1,316 @@
+    1: """The diff: what counts as a price change, and what must never be one.
+       
+       Two numbers are only comparable when their bases agree. Where the basis moved,
+       this module reports the move and withholds the percentage instead of computing
+       one across incomparable units.
+       """
+       
+    1: from __future__ import annotations
+       
+    1: import re
+    1: from dataclasses import dataclass
+       
+    1: from .model import TOKEN_CLASSES, PricedRow, SheetError, Snapshot, normalize_row
+    1: from .workload import cost_per_task
+       
+    1: CHANGED = "CHANGED"
+    1: ADDED = "ADDED"
+    1: RETIRED = "RETIRED"
+    1: RENAMED = "RENAMED"
+    1: REBASED = "REBASED"
+    1: UNCHANGED = "UNCHANGED"
+       
+       #: Kinds that mean "something the caller must act on".
+    1: ALERTING_KINDS = (CHANGED, RETIRED, RENAMED, REBASED)
+       
+    1: _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+       
+       
+    3: @dataclass(frozen=True)
+    2: class ClassChange:
+    1:     token_class: str
+    1:     old_usd: float | None
+    1:     new_usd: float | None
+    1:     pct: float | None
+       
+       
+    3: @dataclass(frozen=True)
+    2: class RowChange:
+    1:     kind: str
+    1:     model: str
+    1:     old_model: str | None
+    1:     vendor: str
+    1:     serving: str
+    1:     tier: str
+    1:     classes: tuple
+    1:     work_old: float | None = None
+    1:     work_new: float | None = None
+    1:     work_pct: float | None = None
+    1:     note: str = ""
+    1:     vendor_claimed_task_cost: float | None = None
+       
+       
+    3: @dataclass(frozen=True)
+    2: class CompareResult:
+    1:     sheet: str
+    1:     old_fetched_at: str
+    1:     new_fetched_at: str
+    1:     rows: tuple
+    1:     unmeasured: tuple
+    1:     compared: int
+    1:     workload: dict | None = None
+       
+    1:     def by_kind(self, kind):
+  386:         return tuple(row for row in self.rows if row.kind == kind)
+       
+    1:     def kinds(self):
+               return {row.kind for row in self.rows}
+       
+    2:     @property
+    2:     def unchanged(self) -> int:
+    8:         return len(self.by_kind(UNCHANGED))
+       
+    2:     @property
+    2:     def changed(self) -> int:
+   24:         return sum(1 for row in self.rows if row.kind in ALERTING_KINDS)
+       
+       
+    3: def compare(old: Snapshot, new: Snapshot, *, workload=None, chars_per_token=None,
+    2:             tolerance=1e-9, aliases=None) -> CompareResult:
+           """Diff two snapshots of the same sheet."""
+   68:     if old.sheet != new.sheet:
+    4:         raise SheetError(
+    2:             f"these are different sheets ({old.sheet!r} vs {new.sheet!r}); "
+                   "diffing them would compare unrelated rows. Pass --sheet-name to "
+                   "stamp both sides with one identity."
+               )
+   66:     ratio = chars_per_token
+   66:     if ratio is None:
+   65:         ratio = new.chars_per_token if new.chars_per_token is not None else old.chars_per_token
+       
+   66:     old_rows, old_unmeasured = _measured(old, ratio)
+   66:     new_rows, new_unmeasured = _measured(new, ratio)
+   66:     pairs = _pair(old_rows, new_rows, aliases or {})
+       
+   66:     rows = []
+   66:     compared = 0
+  147:     for old_key, new_key, hint in pairs:
+   81:         if old_key is None:
+    5:             rows.append(_single(ADDED, new_rows[new_key], workload))
+   76:         elif new_key is None:
+    8:             rows.append(_single(RETIRED, old_rows[old_key], workload))
+               else:
+   68:             compared += 1
+  136:             rows.append(_pair_change(old_rows[old_key], new_rows[new_key], hint,
+   68:                                      workload, tolerance))
+       
+  147:     rows.sort(key=lambda row: (row.model, row.serving, row.tier))
+  132:     return CompareResult(
+   66:         sheet=new.sheet,
+   66:         old_fetched_at=old.fetched_at,
+   66:         new_fetched_at=new.fetched_at,
+   66:         rows=tuple(rows),
+   66:         unmeasured=tuple(old_unmeasured + new_unmeasured),
+   66:         compared=compared,
+   66:         workload=dict(workload) if workload else None,
+           )
+       
+       
+    1: def _measured(snapshot, ratio):
+  132:     keyed = {}
+  132:     unmeasured = []
+  289:     for row in snapshot.rows:
+  157:         priced = normalize_row(row, ratio)
+  157:         if priced.unmeasured is not None:
+    8:             unmeasured.append(priced)
+    8:             continue
+  149:         keyed[priced.key] = priced
+  132:     return keyed, unmeasured
+       
+       
+    1: def _pair(old_rows, new_rows, aliases):
+           """Decide which old row corresponds to which new row, and on what grounds."""
+   66:     pairs = []
+   66:     shared = set(old_rows) & set(new_rows)
+  122:     for key in sorted(shared):
+   56:         pairs.append((key, key, None))
+       
+   86:     leftover_old = {k: old_rows[k] for k in set(old_rows) - shared}
+   83:     leftover_new = {k: new_rows[k] for k in set(new_rows) - shared}
+       
+   70:     for old_key, target in _alias_pairs(leftover_old, leftover_new, aliases):
+    4:         pairs.append((old_key, target, RENAMED))
+    4:         leftover_old.pop(old_key, None)
+    4:         leftover_new.pop(target, None)
+       
+   73:     for old_key, target in _rebase_pairs(leftover_old, leftover_new):
+    7:         pairs.append((old_key, target, REBASED))
+    7:         leftover_old.pop(old_key, None)
+    7:         leftover_new.pop(target, None)
+       
+   67:     for old_key, target in _display_name_pairs(leftover_old, leftover_new):
+    1:         pairs.append((old_key, target, RENAMED))
+    1:         leftover_old.pop(old_key, None)
+    1:         leftover_new.pop(target, None)
+       
+   74:     for key in sorted(leftover_old):
+    8:         pairs.append((key, None, None))
+   71:     for key in sorted(leftover_new):
+    5:         pairs.append((None, key, None))
+   66:     return pairs
+       
+       
+    1: def _alias_pairs(leftover_old, leftover_new, aliases):
+   66:     pairs = []
+   86:     for old_key in sorted(leftover_old):
+   20:         target_model = aliases.get(old_key[0])
+   20:         if target_model is None:
+   15:             continue
+    5:         candidate = (target_model, old_key[1], old_key[2])
+    5:         if candidate in leftover_new:
+    4:             pairs.append((old_key, candidate))
+   66:     return pairs
+       
+       
+    1: def _rebase_pairs(leftover_old, leftover_new):
+           """Same model id, different serving or tier: the basis moved, not the price."""
+   66:     new_by_model = {}
+   79:     for key in leftover_new:
+   13:         new_by_model.setdefault(key[0], []).append(key)
+   66:     old_by_model = {}
+   82:     for key in leftover_old:
+   16:         old_by_model.setdefault(key[0], []).append(key)
+   66:     pairs = []
+   82:     for old_key in leftover_old:
+   23:         candidates = [k for k in new_by_model.get(old_key[0], ()) if k[1:] != old_key[1:]]
+   16:         if len(candidates) != 1:
+    9:             continue
+    7:         new_key = candidates[0]
+   14:         backwards = [k for k in old_by_model.get(new_key[0], ()) if k[1:] != new_key[1:]]
+    7:         if len(backwards) == 1:
+    7:             pairs.append((old_key, new_key))
+   66:     return pairs
+       
+       
+    1: def _normalize_name(text):
+   15:     return _NON_ALNUM.sub(" ", (text or "").lower()).strip()
+       
+       
+    1: def _display_name_pairs(leftover_old, leftover_new):
+           """A rename is inferred only when exactly one row on each side claims a name."""
+   66:     old_groups = {}
+   75:     for key, row in leftover_old.items():
+    9:         name = _normalize_name(row.display_name)
+    9:         if name:
+    3:             old_groups.setdefault((row.vendor, name), []).append(key)
+   66:     new_groups = {}
+   72:     for key, row in leftover_new.items():
+    6:         name = _normalize_name(row.display_name)
+    6:         if name:
+    3:             new_groups.setdefault((row.vendor, name), []).append(key)
+   66:     pairs = []
+   68:     for group, old_keys in old_groups.items():
+    2:         new_keys = new_groups.get(group, [])
+    2:         if len(old_keys) != 1 or len(new_keys) != 1:
+    1:             continue
+    1:         old_key, new_key = old_keys[0], new_keys[0]
+    1:         if old_key[1:] != new_key[1:]:
+                   continue
+    1:         pairs.append((old_key, new_key))
+   66:     return pairs
+       
+       
+    1: def _single(kind, priced: PricedRow, workload):
+   52:     classes = tuple(
+   65:         ClassChange(cls, None if kind == ADDED else priced.usd_per_1m.get(cls),
+   13:                     priced.usd_per_1m.get(cls) if kind == ADDED else None, None)
+   78:         for cls in TOKEN_CLASSES
+   52:         if priced.usd_per_1m.get(cls) is not None
+           )
+   13:     work = cost_per_task(priced.usd_per_1m, workload) if workload else None
+   26:     return RowChange(
+   13:         kind=kind,
+   13:         model=priced.model,
+   13:         old_model=priced.model if kind == RETIRED else None,
+   13:         vendor=priced.vendor,
+   13:         serving=priced.serving,
+   13:         tier=priced.tier,
+   13:         classes=classes,
+   13:         work_old=work if kind == RETIRED else None,
+   13:         work_new=work if kind == ADDED else None,
+   13:         work_pct=None,
+   13:         note=priced.note,
+   13:         vendor_claimed_task_cost=priced.vendor_claimed_task_cost,
+           )
+       
+       
+    1: def _pair_change(old_row: PricedRow, new_row: PricedRow, hint, workload, tolerance):
+   68:     basis_notes = []
+   68:     if old_row.serving != new_row.serving:
+    3:         basis_notes.append(f"serving {old_row.serving} -> {new_row.serving}")
+   68:     if old_row.tier != new_row.tier:
+    4:         basis_notes.append(f"tier {old_row.tier} -> {new_row.tier}")
+   68:     if old_row.currency != new_row.currency:
+    1:         basis_notes.append(f"currency {old_row.currency} -> {new_row.currency}")
+   68:     rebased = bool(basis_notes)
+       
+   68:     classes = []
+  340:     for token_class in TOKEN_CLASSES:
+  272:         old_usd = old_row.usd_per_1m.get(token_class)
+  272:         new_usd = new_row.usd_per_1m.get(token_class)
+  272:         if old_usd is None and new_usd is None:
+  181:             continue
+   91:         if old_usd is None or new_usd is None:
+    2:             classes.append(ClassChange(token_class, old_usd, new_usd, None))
+    2:             continue
+   89:         if _is_changed(old_usd, new_usd, tolerance):
+  102:             classes.append(ClassChange(
+   51:                 token_class, old_usd, new_usd,
+   51:                 None if rebased else _pct(old_usd, new_usd)))
+       
+   68:     work_old = cost_per_task(old_row.usd_per_1m, workload) if workload else None
+   68:     work_new = cost_per_task(new_row.usd_per_1m, workload) if workload else None
+   68:     work_pct = None
+   68:     if not rebased and work_old is not None and work_new is not None:
+    4:         work_pct = _pct(work_old, work_new)
+       
+   68:     if rebased:
+    8:         kind = REBASED
+    8:         note = "basis changed: " + "; ".join(basis_notes) + "; percentage withheld"
+   60:     elif classes or hint == RENAMED:
+   40:         kind = RENAMED if hint == RENAMED else CHANGED
+   40:         note = ""
+           else:
+   20:         kind = UNCHANGED
+   20:         note = ""
+       
+  136:     return RowChange(
+   68:         kind=kind,
+   68:         model=new_row.model,
+   68:         old_model=old_row.model if old_row.model != new_row.model else None,
+   68:         vendor=new_row.vendor,
+   68:         serving=new_row.serving,
+   68:         tier=new_row.tier,
+   68:         classes=tuple(classes),
+   68:         work_old=work_old,
+   68:         work_new=work_new,
+   68:         work_pct=work_pct,
+   68:         note=note,
+               vendor_claimed_task_cost=(
+    1:             new_row.vendor_claimed_task_cost
+   68:             if new_row.vendor_claimed_task_cost is not None
+   67:             else old_row.vendor_claimed_task_cost),
+           )
+       
+       
+    1: def _is_changed(old_usd, new_usd, tolerance):
+   89:     denominator = max(abs(old_usd), abs(new_usd))
+   89:     if denominator == 0:
+               return False
+   89:     return abs(new_usd - old_usd) / denominator > tolerance
+       
+       
+    1: def _pct(old_value, new_value):
+   44:     if old_value == 0:
+               return None
+   44:     return (new_value - old_value) / old_value * 100.0

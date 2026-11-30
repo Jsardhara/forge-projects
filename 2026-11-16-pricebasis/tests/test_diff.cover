@@ -1,0 +1,268 @@
+    1: """The diff: what counts as a price change, and what must not."""
+       
+    1: from __future__ import annotations
+       
+    1: import unittest
+       
+    1: import fixtures
+    1: from pricebasis.diff import compare
+    1: from pricebasis.model import SheetError
+    1: from pricebasis.sheet import load_native
+       
+    1: WORK = {"input": 20000, "cached_input": 80000, "output": 8000}
+       
+       
+    1: def snap(rows, **kw):
+   56:     return load_native(fixtures.sheet(rows, **kw))
+       
+       
+    1: def kinds(result):
+   53:     return sorted(row.kind for row in result.rows)
+       
+       
+    2: class TestNoChange(unittest.TestCase):
+    1:     def test_identical_sheets_have_no_changes(self):
+    1:         rows = [fixtures.row("m1", input=3e-06, output=1.5e-05)]
+    1:         result = compare(snap(rows), snap(rows))
+    1:         self.assertEqual(kinds(result), ["UNCHANGED"])
+    1:         self.assertEqual(result.compared, 1)
+       
+    1:     def test_a_sub_nano_relative_jitter_is_not_a_change(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=3.000000000001)])
+    1:         result = compare(old, new, tolerance=1e-9)
+    1:         self.assertEqual(kinds(result), ["UNCHANGED"])
+       
+    1:     def test_a_one_percent_change_survives_the_default_tolerance(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=3.03)])
+    1:         self.assertEqual(kinds(compare(old, new)), ["CHANGED"])
+       
+       
+    2: class TestUnitIsNotAPriceChange(unittest.TestCase):
+    1:     def test_switching_the_published_unit_is_not_a_cut(self):
+               """per-1K 0.015 and per-1M 15.0 are the same price."""
+    1:         old = snap([fixtures.row("m1", input=0.015)], unit="per_1k_tokens")
+    1:         new = snap([fixtures.row("m1", input=15.0)], unit="per_1m_tokens")
+    1:         result = compare(old, new)
+    1:         self.assertEqual(kinds(result), ["UNCHANGED"])
+       
+    1:     def test_a_real_change_behind_a_unit_switch_is_measured_on_normalized_values(self):
+    1:         old = snap([fixtures.row("m1", input=0.015)], unit="per_1k_tokens")
+    1:         new = snap([fixtures.row("m1", input=30.0)], unit="per_1m_tokens")
+    1:         result = compare(old, new)
+    1:         change = result.rows[0]
+    1:         self.assertEqual(change.kind, "CHANGED")
+    1:         self.assertAlmostEqual(change.classes[0].old_usd, 15.0)
+    1:         self.assertAlmostEqual(change.classes[0].new_usd, 30.0)
+    1:         self.assertAlmostEqual(change.classes[0].pct, 100.0)
+       
+    1:     def test_per_character_compares_once_a_ratio_is_declared(self):
+    1:         old = snap([fixtures.row("m1", input=1.5e-05)], unit="per_character")
+    1:         new = snap([fixtures.row("m1", input=3.0e-05)], unit="per_character")
+    1:         result = compare(old, new, chars_per_token=4.0)
+    1:         self.assertAlmostEqual(result.rows[0].classes[0].old_usd, 60.0)
+    1:         self.assertAlmostEqual(result.rows[0].classes[0].pct, 100.0)
+       
+    1:     def test_per_character_without_a_ratio_is_unmeasured_not_zero(self):
+    1:         old = snap([fixtures.row("m1", input=1.5e-05)], unit="per_character")
+    1:         new = snap([fixtures.row("m1", input=1.5e-05)], unit="per_character")
+    1:         result = compare(old, new)
+    1:         self.assertEqual(result.compared, 0)
+    1:         self.assertEqual(len(result.unmeasured), 2)
+    1:         self.assertIn("per_character", result.unmeasured[0].unmeasured)
+       
+       
+    2: class TestServingAndTier(unittest.TestCase):
+    1:     def test_a_standard_row_replaced_by_a_batch_row_is_rebased_not_a_cut(self):
+    1:         old = snap([fixtures.row("m1", input=3.0, output=15.0)])
+    1:         new = snap([fixtures.row("m1", input=1.5, output=7.5, serving="batch")])
+    1:         result = compare(old, new)
+    1:         self.assertEqual(kinds(result), ["REBASED"])
+    1:         change = result.rows[0]
+    1:         self.assertIsNone(change.classes[0].pct)
+    1:         self.assertIn("serving", change.note)
+       
+    1:     def test_a_base_row_replaced_by_a_long_context_tier_is_rebased(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=6.0, tier="above:200000")])
+    1:         result = compare(old, new)
+    1:         self.assertEqual(kinds(result), ["REBASED"])
+    1:         self.assertIn("tier", result.rows[0].note)
+       
+    1:     def test_a_rebase_never_carries_a_percentage(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=6.0, tier="above:200000")])
+    1:         self.assertIsNone(compare(old, new).rows[0].classes[0].pct)
+       
+    1:     def test_both_servings_present_on_both_sides_compare_independently(self):
+    2:         old = snap([
+    1:             fixtures.row("m1", input=3.0),
+    1:             fixtures.row("m1", input=1.5, serving="batch"),
+               ])
+    2:         new = snap([
+    1:             fixtures.row("m1", input=3.0),
+    1:             fixtures.row("m1", input=1.2, serving="batch"),
+               ])
+    1:         result = compare(old, new)
+    1:         self.assertEqual(kinds(result), ["CHANGED", "UNCHANGED"])
+    3:         changed = [r for r in result.rows if r.kind == "CHANGED"][0]
+    1:         self.assertEqual(changed.serving, "batch")
+       
+       
+    2: class TestLifecycle(unittest.TestCase):
+    1:     def test_a_model_that_disappears_is_retired(self):
+    1:         old = snap([fixtures.row("m1", input=3.0), fixtures.row("m2", input=1.0)])
+    1:         new = snap([fixtures.row("m1", input=3.0)])
+    1:         result = compare(old, new)
+    1:         self.assertIn("RETIRED", kinds(result))
+    3:         retired = [r for r in result.rows if r.kind == "RETIRED"][0]
+    1:         self.assertEqual(retired.model, "m2")
+    1:         self.assertEqual(result.compared, 1)
+       
+    1:     def test_a_model_that_appears_is_added_and_not_a_price_change(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=3.0), fixtures.row("m2", input=1.0)])
+    1:         result = compare(old, new)
+    3:         added = [r for r in result.rows if r.kind == "ADDED"][0]
+    1:         self.assertEqual(added.model, "m2")
+    1:         self.assertIsNone(added.classes[0].pct)
+       
+    1:     def test_an_explicit_alias_makes_a_rename_continuous(self):
+    1:         old = snap([fixtures.row("fable-5", input=3.0, output=15.0)])
+    1:         new = snap([fixtures.row("gpt-5.6-sol", input=1.5, output=7.5)])
+    1:         result = compare(old, new, aliases={"fable-5": "gpt-5.6-sol"})
+    1:         self.assertEqual(kinds(result), ["RENAMED"])
+    1:         change = result.rows[0]
+    1:         self.assertEqual(change.model, "gpt-5.6-sol")
+    1:         self.assertEqual(change.old_model, "fable-5")
+    1:         self.assertAlmostEqual(change.classes[0].pct, -50.0)
+       
+    1:     def test_a_rename_is_detected_from_the_display_name(self):
+    1:         old = snap([fixtures.row("acme/opus-5.5", input=3.0, display_name="Opus 5.5")])
+    1:         new = snap([fixtures.row("acme/opus-5-5", input=3.0, display_name="Opus 5.5")])
+    1:         result = compare(old, new)
+    1:         self.assertEqual(kinds(result), ["RENAMED"])
+       
+    1:     def test_an_ambiguous_display_name_is_not_treated_as_a_rename(self):
+    2:         old = snap([
+    1:             fixtures.row("a/opus", input=3.0, display_name="Opus"),
+    1:             fixtures.row("b/opus", input=3.0, display_name="Opus"),
+               ])
+    2:         new = snap([
+    1:             fixtures.row("a/opus-v2", input=3.0, display_name="Opus"),
+    1:             fixtures.row("b/opus-v2", input=3.0, display_name="Opus"),
+               ])
+    1:         result = compare(old, new)
+    1:         self.assertNotIn("RENAMED", kinds(result))
+    1:         self.assertEqual(kinds(result), ["ADDED", "ADDED", "RETIRED", "RETIRED"])
+       
+    1:     def test_an_alias_pointing_at_nothing_falls_back_to_added_and_retired(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m2", input=3.0)])
+    1:         result = compare(old, new, aliases={"m1": "does-not-exist"})
+    1:         self.assertEqual(kinds(result), ["ADDED", "RETIRED"])
+       
+       
+    2: class TestWorkCost(unittest.TestCase):
+    1:     def test_a_cached_input_cut_is_measured_against_the_declared_mix(self):
+    1:         old = snap([fixtures.row("m1", input=3.0, cached_input=0.3, output=15.0)])
+    1:         new = snap([fixtures.row("m1", input=3.0, cached_input=0.15, output=15.0)])
+    1:         result = compare(old, new, workload=WORK)
+    1:         change = result.rows[0]
+    1:         self.assertEqual(change.classes[0].token_class, "cached_input")
+    1:         self.assertAlmostEqual(change.classes[0].pct, -50.0)
+    1:         self.assertAlmostEqual(change.work_old, 0.204)
+    1:         self.assertAlmostEqual(change.work_new, 0.192)
+    1:         self.assertAlmostEqual(change.work_pct, -5.882352941176471)
+       
+    1:     def test_an_input_cut_on_an_output_heavy_workload_moves_the_bill_less(self):
+    1:         old = snap([fixtures.row("m1", input=3.0, cached_input=0.3, output=15.0)])
+    1:         new = snap([fixtures.row("m1", input=1.5, cached_input=0.3, output=15.0)])
+    1:         change = compare(old, new, workload=WORK).rows[0]
+    1:         self.assertAlmostEqual(change.classes[0].pct, -50.0)
+    1:         self.assertGreater(change.work_pct, -25.0)
+       
+    1:     def test_a_workload_needing_a_class_the_row_does_not_price_is_unmeasurable(self):
+    1:         old = snap([fixtures.row("m1", input=3.0, cached_input=0.3, output=15.0)])
+    1:         new = snap([fixtures.row("m1", input=3.0, output=15.0)])
+    1:         change = compare(old, new, workload=WORK).rows[0]
+    1:         self.assertAlmostEqual(change.work_old, 0.204)
+    1:         self.assertIsNone(change.work_new)
+    1:         self.assertIsNone(change.work_pct)
+       
+    1:     def test_a_rebase_withholds_the_work_cost_percentage_too(self):
+               """A batch row is cheaper by construction; that is not a saving."""
+    1:         old = snap([fixtures.row("m1", input=3.0, cached_input=0.3, output=15.0)])
+    2:         new = snap([fixtures.row("m1", input=1.5, cached_input=0.15, output=7.5,
+    1:                                  serving="batch")])
+    1:         change = compare(old, new, workload=WORK).rows[0]
+    1:         self.assertEqual(change.kind, "REBASED")
+    1:         self.assertAlmostEqual(change.work_old, 0.204)
+    1:         self.assertAlmostEqual(change.work_new, 0.102)
+    1:         self.assertIsNone(change.work_pct)
+       
+    1:     def test_no_workload_means_no_work_cost_rather_than_a_guess(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=1.5)])
+    1:         change = compare(old, new).rows[0]
+    1:         self.assertIsNone(change.work_old)
+    1:         self.assertIsNone(change.work_pct)
+       
+    1:     def test_a_zero_token_class_is_not_a_missing_price(self):
+    1:         old = snap([fixtures.row("m1", input=3.0, output=15.0)])
+    1:         new = snap([fixtures.row("m1", input=1.5, output=15.0)])
+    1:         change = compare(old, new, workload={"input": 1000}).rows[0]
+    1:         self.assertIsNotNone(change.work_pct)
+       
+       
+    2: class TestRefusals(unittest.TestCase):
+    1:     def test_two_different_sheets_are_not_compared(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)], name="sheet-a")
+    1:         new = snap([fixtures.row("m1", input=3.0)], name="sheet-b")
+    2:         with self.assertRaises(SheetError) as caught:
+    1:             compare(old, new)
+    1:         self.assertIn("sheet-name", str(caught.exception))
+       
+    1:     def test_currency_change_is_rebased_not_a_conversion(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)])
+    1:         new = snap([fixtures.row("m1", input=3.0, currency="EUR")])
+    1:         result = compare(old, new)
+    1:         self.assertEqual(kinds(result), ["REBASED"])
+    1:         self.assertIn("currency", result.rows[0].note)
+       
+    1:     def test_a_row_with_no_unit_is_counted_as_unmeasured(self):
+    1:         old = snap([fixtures.row("m1", input=3.0)], unit=None)
+    1:         new = snap([fixtures.row("m1", input=1.5)], unit=None)
+    1:         result = compare(old, new)
+    1:         self.assertEqual(result.compared, 0)
+    1:         self.assertEqual(len(result.unmeasured), 2)
+    1:         self.assertEqual(kinds(result), [])
+       
+       
+    2: class TestOrdering(unittest.TestCase):
+    1:     def test_class_changes_are_emitted_in_a_fixed_order(self):
+    1:         old = snap([fixtures.row("m1", input=3.0, cached_input=0.3, output=15.0)])
+    1:         new = snap([fixtures.row("m1", input=1.5, cached_input=0.15, output=7.5)])
+    1:         change = compare(old, new).rows[0]
+    5:         self.assertEqual([c.token_class for c in change.classes],
+    1:                          ["input", "cached_input", "output"])
+       
+    1:     def test_rows_are_ordered_by_model_then_serving_then_tier(self):
+    2:         old = snap([
+    1:             fixtures.row("b", input=3.0),
+    1:             fixtures.row("a", input=3.0, serving="batch"),
+    1:             fixtures.row("a", input=3.0),
+               ])
+    2:         new = snap([
+    1:             fixtures.row("b", input=3.0),
+    1:             fixtures.row("a", input=3.0, serving="batch"),
+    1:             fixtures.row("a", input=3.0),
+               ])
+    4:         keys = [(r.model, r.serving, r.tier) for r in compare(old, new).rows]
+    1:         self.assertEqual(keys, [("a", "batch", "base"), ("a", "standard", "base"),
+                                       ("b", "standard", "base")])
+       
+       
+    1: if __name__ == "__main__":
+           unittest.main()

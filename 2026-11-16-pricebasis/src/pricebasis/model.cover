@@ -1,0 +1,109 @@
+    1: """Core data model: rows as read, rows as measured, snapshots."""
+       
+    1: from __future__ import annotations
+       
+    1: from dataclasses import dataclass
+    1: from types import MappingProxyType
+       
+    1: from .units import Basis, TIER_BASE, SERVING_STANDARD, to_per_1m
+       
+    1: TOKEN_CLASSES = ("input", "cached_input", "cache_write", "output")
+       
+       
+    2: class SheetError(Exception):
+    1:     """A sheet could not be read as a price sheet. Never a traceback to the user."""
+       
+       
+    3: @dataclass(frozen=True)
+    2: class PriceRow:
+    1:     """One row exactly as the sheet declared it, basis included and unjudged."""
+       
+    1:     model: str
+    1:     vendor: str
+    1:     basis: Basis
+    1:     prices: MappingProxyType
+    1:     display_name: str = ""
+    1:     vendor_claimed_task_cost: float | None = None
+    1:     note: str = ""
+       
+    1:     def raw(self, token_class: str):
+  648:         return self.prices.get(token_class)
+       
+       
+    3: @dataclass(frozen=True)
+    2: class PricedRow:
+    1:     """One row converted to USD per 1M tokens, or marked unmeasurable."""
+       
+    1:     model: str
+    1:     vendor: str
+    1:     serving: str
+    1:     tier: str
+    1:     unit: str | None
+    1:     currency: str | None
+    1:     usd_per_1m: MappingProxyType
+    1:     display_name: str = ""
+    1:     vendor_claimed_task_cost: float | None = None
+    1:     unmeasured: str | None = None
+    1:     note: str = ""
+       
+    2:     @property
+    2:     def key(self):
+  149:         return (self.model, self.serving, self.tier)
+       
+       
+    3: @dataclass(frozen=True)
+    2: class Snapshot:
+    1:     """A saved price sheet: where it came from and what it said."""
+       
+    1:     sheet: str
+    1:     fetched_at: str
+    1:     rows: tuple
+    1:     source_path: str = ""
+    1:     chars_per_token: float | None = None
+       
+    1:     def __len__(self) -> int:
+               return len(self.rows)
+       
+       
+    1: def _unmeasured_reason(basis: Basis, chars_per_token) -> str | None:
+  162:     if basis.unit is None:
+    7:         return "unit not stated; a number without a unit is not a price"
+  155:     if basis.unit not in ("per_token", "per_1k_tokens", "per_1m_tokens", "per_character"):
+               return f"unit {basis.unit!r} is not convertible to a per-1M-token price"
+  155:     if basis.currency is None:
+               return "currency not stated; a number without a currency is not a price"
+  155:     if basis.unit == "per_character" and not chars_per_token:
+    2:         return ("per_character price with no chars_per_token declared; "
+                       "a character is not a token and this tool will not assume a ratio")
+  153:     return None
+       
+       
+    1: def normalize_row(row: PriceRow, chars_per_token=None) -> PricedRow:
+           """Convert one declared row to USD per 1M tokens, or record why it cannot be."""
+  162:     reason = _unmeasured_reason(row.basis, chars_per_token)
+  162:     converted = {}
+  810:     for token_class in TOKEN_CLASSES:
+  648:         raw = row.raw(token_class)
+  648:         if reason is not None:
+   36:             converted[token_class] = None
+   36:             continue
+  812:         converted[token_class] = None if raw is None else to_per_1m(
+  200:             raw, row.basis.unit, chars_per_token)
+  324:     return PricedRow(
+  162:         model=row.model,
+  162:         vendor=row.vendor,
+  162:         serving=row.basis.serving,
+  162:         tier=row.basis.tier,
+  162:         unit=row.basis.unit,
+  162:         currency=row.basis.currency,
+  162:         usd_per_1m=MappingProxyType(converted),
+  162:         display_name=row.display_name,
+  162:         vendor_claimed_task_cost=row.vendor_claimed_task_cost,
+  162:         unmeasured=reason,
+  162:         note=row.note,
+           )
+       
+       
+    1: def make_basis(unit=None, currency=None, serving=SERVING_STANDARD, tier=TIER_BASE) -> Basis:
+  360:     return Basis(unit=unit, currency=currency,
+  180:                  serving=serving or SERVING_STANDARD, tier=tier or TIER_BASE)

@@ -6,3 +6,12 @@ __pycache__/
 # Failed-run site backups are kept on disk for forensics but never committed
 # (H-30, 2026-11-30: a 604 MB .bak with its own node_modules). Ignored, not deleted.
 *.bak/
+
+# Site scaffold output — never commit build deps or deploy artefacts.
+# Per-site .gitignore files usually cover these; this is the safety net for
+# brief/site dirs that do not carry one (t_b7ebce11).
+node_modules/
+.next/
+.vercel/
+*.log
+.DS_Store

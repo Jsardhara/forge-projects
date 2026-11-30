@@ -1,0 +1,59 @@
+{
+  "business_name": "Brows & Beauty",
+  "industry": "beauty",
+  "suffix": "by Deepa",
+  "slug": "brows-beauty-deepa",
+  "location": "Wyomissing, PA",
+  "street": "",
+  "services": [
+    "Eyebrow Threading",
+    "Brow Tinting",
+    "Facial Threading",
+    "Facial Waxing",
+    "Henna Brows",
+    "Lash Tint"
+  ],
+  "service_details": [
+    {
+      "name": "Eyebrow Threading",
+      "description": "Precise shaping with thread technique for clean, defined brows.",
+      "price": "$15–25",
+      "icon": "scissors"
+    }
+  ],
+  "tone": "warm",
+  "palette": "rose",
+  "colors": {
+    "primary": "#c98b9b",
+    "secondary": "#ecd9b8"
+  },
+  "phone": "(610) 555-0123",
+  "email": "",
+  "hours": "Tuesday – Saturday: 10:00 AM – 6:00 PM; Sunday – Monday: Closed",
+  "facebook": "https://www.facebook.com/example/",
+  "booking_url": "",
+  "formspree_id": "",
+  "about_paragraphs": [
+    "Replace with the real story: who runs the business, how long it has been going, what makes it different."
+  ],
+  "highlights": [
+    "Certified Specialist",
+    "Walk-ins welcome"
+  ],
+  "sections": {
+    "gallery": true,
+    "reviews": false
+  },
+  "stats": [
+    {
+      "icon": "star",
+      "value": "4.9",
+      "label": "Star Rating"
+    }
+  ],
+  "reviews_cta_url": "",
+  "seo_title": "",
+  "seo_description": "",
+  "keywords": [],
+  "gallery": []
+}

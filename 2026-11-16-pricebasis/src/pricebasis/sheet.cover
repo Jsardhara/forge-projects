@@ -1,0 +1,184 @@
+    1: """Reading price sheets: the native format, and the real-world LiteLLM table."""
+       
+    1: from __future__ import annotations
+       
+    1: import json
+    1: import os
+       
+    1: from .model import TOKEN_CLASSES, PriceRow, SheetError, Snapshot, make_basis
+       
+       #: The two shapes this tool can read. ``auto`` picks one from the payload.
+    1: FORMATS = ("auto", "native", "litellm")
+       
+    1: _LITELLM_SERVING_FIELDS = {
+    2:     "standard": {
+    1:         "input": "input_cost_per_token",
+    1:         "cached_input": "cache_read_input_token_cost",
+    1:         "cache_write": "cache_creation_input_token_cost",
+    1:         "output": "output_cost_per_token",
+           },
+    2:     "batch": {
+    1:         "input": "input_cost_per_token_batches",
+    1:         "cached_input": "cache_read_input_token_cost_batches",
+    1:         "cache_write": "cache_creation_input_token_cost_batches",
+    1:         "output": "output_cost_per_token_batches",
+           },
+       }
+       
+       
+    1: def detect_format(payload) -> str:
+           """Name the shape of a parsed sheet, or refuse rather than guess."""
+   30:     if not isinstance(payload, dict):
+    1:         raise SheetError("a price sheet must be a JSON object at the top level")
+   29:     if "rows" in payload:
+   26:         return "native"
+    4:     for value in payload.values():
+    3:         if isinstance(value, dict) and "litellm_provider" in value:
+    2:             return "litellm"
+    2:     raise SheetError(
+    1:         "could not tell what this sheet is: no 'rows' key and no entry with "
+               "'litellm_provider'. Pass --sheet-format native|litellm."
+           )
+       
+       
+    1: def _require(payload, key, what):
+  301:     value = payload.get(key)
+  301:     if value is None or (isinstance(value, str) and not value.strip()):
+    2:         raise SheetError(f"sheet is missing '{key}'; {what}")
+  299:     return value
+       
+       
+    1: def load_native(payload, name=None, source_path="") -> Snapshot:
+           """Read the native shape: a sheet object with a ``rows`` list."""
+  151:     if not isinstance(payload, dict):
+               raise SheetError("a native sheet must be a JSON object")
+  151:     sheet_name = _require(payload, "sheet", "every row inherits from it")
+  150:     fetched_at = _require(payload, "fetched_at", "a diff without dates is not a changelog")
+  149:     rows = payload.get("rows")
+  149:     if not isinstance(rows, list):
+    1:         raise SheetError("sheet is missing 'rows' (a list of price rows)")
+       
+  148:     sheet_unit = payload.get("unit")
+  148:     sheet_currency = payload.get("currency")
+  148:     sheet_vendor = payload.get("vendor", "")
+  148:     seen = {}
+  148:     built = []
+  321:     for index, raw in enumerate(rows):
+  176:         if not isinstance(raw, dict):
+    1:             raise SheetError(f"row index {index} is not an object")
+  175:         model = raw.get("model")
+  175:         if not isinstance(model, str) or not model.strip():
+    1:             raise SheetError(f"row index {index} has no 'model'")
+  348:         basis = make_basis(
+  174:             unit=raw.get("unit", sheet_unit),
+  174:             currency=raw.get("currency", sheet_currency),
+  174:             serving=raw.get("serving"),
+  174:             tier=raw.get("tier"),
+               )
+  174:         key = (model, basis.serving, basis.tier)
+  174:         if key in seen:
+    2:             raise SheetError(
+    2:                 f"duplicate row for model {model!r} serving {basis.serving!r} "
+    1:                 f"tier {basis.tier!r} (index {index} repeats index {seen[key]})"
+                   )
+  173:         seen[key] = index
+  346:         built.append(PriceRow(
+  173:             model=model,
+  173:             vendor=raw.get("vendor", sheet_vendor) or "",
+  173:             basis=basis,
+  865:             prices=_frozen({cls: raw.get(cls) for cls in TOKEN_CLASSES}),
+  173:             display_name=raw.get("display_name") or raw.get("name") or "",
+  173:             vendor_claimed_task_cost=raw.get("vendor_claimed_task_cost"),
+  173:             note=raw.get("note") or "",
+               ))
+  290:     return Snapshot(
+  145:         sheet=name or str(sheet_name),
+  145:         fetched_at=str(fetched_at),
+  145:         rows=tuple(built),
+  145:         source_path=source_path,
+  145:         chars_per_token=payload.get("chars_per_token"),
+           )
+       
+       
+    1: def load_litellm(payload, name=None, source_path="", fetched_at="unstated") -> Snapshot:
+           """Read a LiteLLM ``model_prices_and_context_window.json`` table.
+       
+           That table declares USD and per-token in its field names, so those two basis
+           components are stated by the format rather than assumed here. Everything
+           else (serving, tier) is derived from which field names are present.
+           """
+    7:     if not isinstance(payload, dict) or not payload:
+    1:         raise SheetError("a LiteLLM price table must be a non-empty JSON object")
+    6:     built = []
+   12:     for model, entry in payload.items():
+    6:         if not isinstance(entry, dict):
+                   raise SheetError(f"LiteLLM entry {model!r} is not an object")
+    6:         serving, prices, note = _litellm_prices(entry)
+   12:         built.append(PriceRow(
+    6:             model=model,
+    6:             vendor=str(entry.get("litellm_provider") or ""),
+    6:             basis=make_basis(unit="per_token", currency="USD", serving=serving),
+    6:             prices=_frozen(prices),
+    6:             display_name=str(entry.get("model_name") or model),
+    6:             note=note,
+               ))
+   12:     return Snapshot(
+    6:         sheet=name or os.path.basename(source_path) or "litellm",
+    6:         fetched_at=fetched_at,
+    6:         rows=tuple(built),
+    6:         source_path=source_path,
+           )
+       
+       
+    1: def _litellm_prices(entry):
+           """Pick the serving mode a LiteLLM entry is priced in, and read its classes.
+       
+           The serving mode is decided from the input/output fields only. A stray
+           cached-input field must not promote an entry to ``standard`` when the
+           standard input rate is not published.
+           """
+    9:     for serving, anchors in (("standard", ("input_cost_per_token", "output_cost_per_token")),
+                                    ("batch", ("input_cost_per_token_batches",
+                                               "output_cost_per_token_batches"))):
+   28:         if any(entry.get(anchor) is not None for anchor in anchors):
+    5:             fields = _LITELLM_SERVING_FIELDS[serving]
+   25:             return serving, {cls: entry.get(field) for cls, field in fields.items()}, ""
+    5:     empty = {cls: None for cls in TOKEN_CLASSES}
+    1:     return "standard", empty, "no token price in this entry (not a per-token model)"
+       
+       
+    1: def _frozen(mapping):
+  179:     from types import MappingProxyType
+  179:     return MappingProxyType(dict(mapping))
+       
+       
+    1: def load_snapshot(path, fmt="auto", name=None, fetched_at=None, chars_per_token=None) -> Snapshot:
+           """Read a sheet from disk. Every failure names the path."""
+   31:     try:
+   60:         with open(path, "r", encoding="utf-8") as handle:
+   29:             payload = json.load(handle)
+    3:     except FileNotFoundError:
+    2:         raise SheetError(f"no such price sheet: {path}") from None
+    1:     except OSError as exc:
+               raise SheetError(f"could not read {path}: {exc}") from None
+    1:     except json.JSONDecodeError as exc:
+    1:         raise SheetError(f"{path} is not valid JSON: {exc}") from None
+       
+   28:     resolved = detect_format(payload) if fmt in (None, "auto") else fmt
+   27:     if resolved == "native":
+   25:         snapshot = load_native(payload, name=name, source_path=path)
+    2:     elif resolved == "litellm":
+    4:         snapshot = load_litellm(payload, name=name, source_path=path,
+    2:                                 fetched_at=fetched_at or "unstated")
+           else:
+               raise SheetError(f"unknown sheet format {fmt!r}; use one of {', '.join(FORMATS)}")
+       
+   27:     if fetched_at is not None and resolved == "native":
+               snapshot = Snapshot(sheet=snapshot.sheet, fetched_at=fetched_at,
+                                   rows=snapshot.rows, source_path=snapshot.source_path,
+                                   chars_per_token=snapshot.chars_per_token)
+   27:     if chars_per_token is not None and snapshot.chars_per_token is None:
+               snapshot = Snapshot(sheet=snapshot.sheet, fetched_at=snapshot.fetched_at,
+                                   rows=snapshot.rows, source_path=snapshot.source_path,
+                                   chars_per_token=chars_per_token)
+   27:     return snapshot

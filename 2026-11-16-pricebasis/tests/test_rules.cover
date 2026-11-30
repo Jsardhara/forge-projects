@@ -1,0 +1,177 @@
+    1: """Rules and verdict: severity is the worst single finding, score is magnitude."""
+       
+    1: from __future__ import annotations
+       
+    1: import unittest
+       
+    1: import fixtures
+    1: from pricebasis.diff import compare
+    1: from pricebasis.rules import evaluate
+    1: from pricebasis.sheet import load_native
+    1: from pricebasis.verdict import SEVERITY_RANK, verdict
+       
+    1: WORK = {"input": 20000, "cached_input": 80000, "output": 8000}
+       
+       
+    1: def snap(rows, **kw):
+   38:     return load_native(fixtures.sheet(rows, **kw))
+       
+       
+    1: def rules_of(findings):
+   11:     return sorted({f.rule for f in findings})
+       
+       
+    2: class TestPriceDirection(unittest.TestCase):
+    1:     def test_an_increase_is_a_flag(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=6.0)]))
+    1:         findings = evaluate(result)
+    1:         self.assertEqual(rules_of(findings), ["PB-001"])
+    1:         self.assertEqual(findings[0].severity, "FLAG")
+    1:         self.assertIn("+100.0%", findings[0].message)
+       
+    1:     def test_a_decrease_is_information_not_a_flag(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=1.5)]))
+    1:         findings = evaluate(result)
+    1:         self.assertEqual(rules_of(findings), ["PB-002"])
+    1:         self.assertEqual(findings[0].severity, "INFO")
+    1:         self.assertIn("-50.0%", findings[0].message)
+       
+    1:     def test_one_finding_per_changed_token_class(self):
+    2:         result = compare(
+    1:             snap([fixtures.row("m1", input=3.0, cached_input=0.3, output=15.0)]),
+    1:             snap([fixtures.row("m1", input=1.5, cached_input=0.15, output=7.5)]),
+               )
+    1:         findings = evaluate(result)
+    1:         self.assertEqual(len(findings), 3)
+    4:         self.assertEqual({f.rule for f in findings}, {"PB-002"})
+       
+       
+    2: class TestBasisRules(unittest.TestCase):
+    1:     def test_a_rebase_is_a_flag_that_states_both_bases(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=6.0, tier="above:200000")]))
+    2:         finding = [f for f in evaluate(result) if f.rule == "PB-003"][0]
+    1:         self.assertEqual(finding.severity, "FLAG")
+    1:         self.assertIn("base", finding.message)
+    1:         self.assertIn("above:200000", finding.message)
+    1:         self.assertIn("withheld", finding.message)
+       
+    1:     def test_an_unmeasured_unit_is_a_warning_naming_the_reason(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)], unit=None),
+    1:                          snap([fixtures.row("m1", input=3.0)], unit=None))
+    3:         finding = [f for f in evaluate(result) if f.rule == "PB-009"][0]
+    1:         self.assertEqual(finding.severity, "WARN")
+    1:         self.assertIn("unit", finding.message)
+       
+    1:     def test_an_unpriceable_workload_class_is_a_warning(self):
+    2:         result = compare(
+    1:             snap([fixtures.row("m1", input=3.0, output=15.0)]),
+    1:             snap([fixtures.row("m1", input=3.0, output=15.0, cached_input=0.3)]),
+    1:             workload=WORK,
+               )
+    1:         findings = evaluate(result)
+    1:         self.assertIn("PB-007", rules_of(findings))
+    2:         self.assertEqual([f.severity for f in findings if f.rule == "PB-007"], ["WARN"])
+       
+    1:     def test_a_rebase_does_not_also_raise_a_work_cost_warning(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0, output=15.0)]),
+    1:                          snap([fixtures.row("m1", input=1.5, output=7.5, serving="batch")]),
+    1:                          workload=WORK)
+    1:         self.assertNotIn("PB-007", rules_of(evaluate(result)))
+       
+    1:     def test_a_changed_row_with_no_price_for_a_needed_class_still_warns(self):
+               """Both sides unmeasurable is exactly the case a reader must not miss."""
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=1.5)]),
+    1:                          workload={"input": 1000, "output": 500})
+    1:         findings = evaluate(result)
+    1:         self.assertIn("PB-007", rules_of(findings))
+       
+       
+    2: class TestLifecycleRules(unittest.TestCase):
+    1:     def test_a_retired_model_is_a_warning(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0), fixtures.row("m2", input=1.0)]),
+    1:                          snap([fixtures.row("m1", input=3.0)]))
+    2:         finding = [f for f in evaluate(result) if f.rule == "PB-004"][0]
+    1:         self.assertEqual(finding.severity, "WARN")
+    1:         self.assertIn("m2", finding.message)
+       
+    1:     def test_an_added_model_is_information(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=3.0), fixtures.row("m2", input=1.0)]))
+    2:         finding = [f for f in evaluate(result) if f.rule == "PB-005"][0]
+    1:         self.assertEqual(finding.severity, "INFO")
+       
+    1:     def test_a_rename_is_information_and_says_continuity_was_assumed(self):
+    2:         result = compare(snap([fixtures.row("fable-5", input=3.0)]),
+    1:                          snap([fixtures.row("gpt-5.6-sol", input=3.0)]),
+    1:                          aliases={"fable-5": "gpt-5.6-sol"})
+    2:         finding = [f for f in evaluate(result) if f.rule == "PB-006"][0]
+    1:         self.assertEqual(finding.severity, "INFO")
+    1:         self.assertIn("assumed", finding.message)
+       
+       
+    2: class TestVendorClaim(unittest.TestCase):
+    1:     def test_a_vendor_claimed_task_cost_is_named_and_excluded(self):
+    2:         result = compare(
+    1:             snap([fixtures.row("m1", input=3.0, vendor_claimed_task_cost=4.43)]),
+    1:             snap([fixtures.row("m1", input=3.0, vendor_claimed_task_cost=1.67)]),
+               )
+    2:         finding = [f for f in evaluate(result) if f.rule == "PB-008"][0]
+    1:         self.assertEqual(finding.severity, "INFO")
+    1:         self.assertIn("not comparable", finding.message.lower())
+       
+    1:     def test_no_vendor_claim_means_no_finding(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=3.0)]))
+    1:         self.assertEqual(evaluate(result), ())
+       
+       
+    2: class TestVerdict(unittest.TestCase):
+    1:     def test_severity_rank_is_explicit_and_ordered(self):
+    1:         self.assertLess(SEVERITY_RANK["INFO"], SEVERITY_RANK["WARN"])
+    1:         self.assertLess(SEVERITY_RANK["WARN"], SEVERITY_RANK["FLAG"])
+       
+    1:     def test_stacked_warnings_never_promote_to_a_flag(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0), fixtures.row("m2", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=3.0)]))
+    1:         findings = evaluate(result)
+    1:         outcome = verdict(result, findings)
+    1:         self.assertEqual(outcome.severity, "WARN")
+    1:         self.assertLess(outcome.score, 50)
+       
+    1:     def test_score_is_capped_at_one_hundred(self):
+    7:         rows = [fixtures.row("m%d" % i, input=3.0) for i in range(6)]
+    7:         new = [fixtures.row("m%d" % i, input=6.0) for i in range(6)]
+    1:         result = compare(snap(rows), snap(new))
+    1:         outcome = verdict(result, evaluate(result))
+    1:         self.assertEqual(outcome.score, 100)
+       
+    1:     def test_an_unchanged_sheet_exits_zero(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=3.0)]))
+    1:         self.assertEqual(verdict(result, evaluate(result)).exit_code, 0)
+       
+    1:     def test_a_cut_still_exits_one_because_it_is_an_alert(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)]),
+    1:                          snap([fixtures.row("m1", input=1.5)]))
+    1:         outcome = verdict(result, evaluate(result))
+    1:         self.assertEqual(outcome.exit_code, 1)
+    1:         self.assertEqual(outcome.severity, "INFO")
+       
+    1:     def test_nothing_comparable_exits_two_and_outranks_an_alert(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0)], unit=None),
+    1:                          snap([fixtures.row("m1", input=1.5)], unit=None))
+    1:         outcome = verdict(result, evaluate(result))
+    1:         self.assertEqual(outcome.exit_code, 2)
+       
+    1:     def test_a_retired_model_alone_still_exits_one(self):
+    2:         result = compare(snap([fixtures.row("m1", input=3.0), fixtures.row("m2", input=1.0)]),
+    1:                          snap([fixtures.row("m1", input=3.0)]))
+    1:         self.assertEqual(verdict(result, evaluate(result)).exit_code, 1)
+       
+       
+    1: if __name__ == "__main__":
+           unittest.main()

@@ -1,0 +1,86 @@
+    1: """Unit normalization: the reason a price is not a number."""
+       
+    1: from __future__ import annotations
+       
+    1: import unittest
+       
+    1: from pricebasis.units import Basis, format_per_1m, to_per_1m
+       
+       
+    2: class TestToPerOneMillion(unittest.TestCase):
+    1:     def test_per_token_scales_by_a_million(self):
+    1:         self.assertAlmostEqual(to_per_1m(3e-06, "per_token"), 3.0)
+       
+    1:     def test_per_1k_tokens_scales_by_a_thousand(self):
+    1:         self.assertAlmostEqual(to_per_1m(0.003, "per_1k_tokens"), 3.0)
+       
+    1:     def test_per_1m_tokens_is_identity(self):
+    1:         self.assertAlmostEqual(to_per_1m(3.0, "per_1m_tokens"), 3.0)
+       
+    1:     def test_zero_is_a_measurement_not_a_missing_value(self):
+    1:         self.assertEqual(to_per_1m(0.0, "per_token"), 0.0)
+       
+    1:     def test_per_character_needs_a_declared_chars_per_token(self):
+    1:         self.assertAlmostEqual(to_per_1m(1.5e-05, "per_character", chars_per_token=4.0), 60.0)
+       
+    1:     def test_per_character_without_a_ratio_is_unmeasurable(self):
+    1:         self.assertIsNone(to_per_1m(1.5e-05, "per_character"))
+       
+    1:     def test_a_ratio_of_zero_is_not_a_measurement(self):
+    1:         self.assertIsNone(to_per_1m(1.5e-05, "per_character", chars_per_token=0.0))
+       
+    1:     def test_unknown_unit_is_unmeasurable(self):
+    1:         self.assertIsNone(to_per_1m(1.0, "per_furlong"))
+       
+    1:     def test_missing_unit_is_unmeasurable(self):
+    1:         self.assertIsNone(to_per_1m(1.0, None))
+       
+    1:     def test_non_numeric_value_is_unmeasurable(self):
+    1:         self.assertIsNone(to_per_1m("3.00", "per_token"))
+       
+    1:     def test_the_phantom_thousandfold_cut(self):
+               """A unit switch is not a price change."""
+    1:         old = to_per_1m(0.015, "per_1k_tokens")
+    1:         new = to_per_1m(15.0, "per_1m_tokens")
+    1:         self.assertAlmostEqual(old, new)
+    1:         self.assertAlmostEqual((new - old) / old, 0.0)
+       
+    1:     def test_the_phantom_hundredfold_cut_in_the_other_direction(self):
+    1:         old = to_per_1m(0.015, "per_1k_tokens")
+    1:         new = to_per_1m(1.5e-05, "per_token")
+    1:         self.assertAlmostEqual(old, new)
+       
+       
+    2: class TestBasis(unittest.TestCase):
+    1:     def test_defaults_are_standard_and_base(self):
+    1:         basis = Basis(unit="per_token", currency="USD")
+    1:         self.assertEqual(basis.serving, "standard")
+    1:         self.assertEqual(basis.tier, "base")
+       
+    1:     def test_basis_is_hashable_and_frozen(self):
+    1:         basis = Basis(unit="per_token", currency="USD")
+    1:         self.assertEqual(hash(basis), hash(Basis(unit="per_token", currency="USD")))
+    2:         with self.assertRaises(Exception):
+    1:             basis.unit = "per_1k_tokens"
+       
+    1:     def test_describe_names_every_component(self):
+    2:         basis = Basis(unit="per_1k_tokens", currency="USD",
+    1:                       serving="batch", tier="above:200000")
+    1:         described = basis.describe()
+    5:         for fragment in ("per_1k_tokens", "USD", "batch", "above:200000"):
+    4:             self.assertIn(fragment, described)
+       
+       
+    2: class TestFormat(unittest.TestCase):
+    1:     def test_sub_dollar_prices_keep_four_decimals(self):
+    1:         self.assertEqual(format_per_1m(0.075), "0.0750")
+       
+    1:     def test_dollar_prices_keep_two(self):
+    1:         self.assertEqual(format_per_1m(15.0), "15.00")
+       
+    1:     def test_unmeasurable_renders_as_a_word_not_a_zero(self):
+    1:         self.assertEqual(format_per_1m(None), "UNMEASURED")
+       
+       
+    1: if __name__ == "__main__":
+           unittest.main()

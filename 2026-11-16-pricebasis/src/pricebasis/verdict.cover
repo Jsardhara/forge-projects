@@ -1,0 +1,59 @@
+    1: """Verdict and exit code. 2 (could not measure) outranks 1 (a change was found)."""
+       
+    1: from __future__ import annotations
+       
+    1: from dataclasses import dataclass
+       
+    1: from .diff import ALERTING_KINDS
+    1: from .rules import FLAG, INFO, WARN
+       
+    1: CLEAR = "CLEAR"
+       
+       #: Explicit integer ranks: severity is compared as a number, never as a string.
+    1: SEVERITY_RANK = {INFO: 0, WARN: 1, FLAG: 2}
+       
+    1: _SCORE_PER_FLAG = 50
+    1: _SCORE_PER_WARN = 20
+    1: _SCORE_CAP = 100
+       
+    1: EXIT_CLEAR = 0
+    1: EXIT_ALERT = 1
+    1: EXIT_UNMEASURED = 2
+       
+       
+    3: @dataclass(frozen=True)
+    2: class Verdict:
+    1:     severity: str
+    1:     score: int
+    1:     exit_code: int
+    1:     counts: dict
+       
+    2:     @property
+    2:     def worst_rank(self) -> int:
+               return SEVERITY_RANK.get(self.severity, -1)
+       
+       
+    1: def verdict(result, findings) -> Verdict:
+   14:     counts = {FLAG: 0, WARN: 0, INFO: 0}
+   31:     for finding in findings:
+   17:         counts[finding.severity] = counts.get(finding.severity, 0) + 1
+       
+   14:     severity = CLEAR
+   40:     for candidate in (FLAG, WARN, INFO):
+   37:         if counts.get(candidate):
+   11:             severity = candidate
+   11:             break
+       
+   28:     score = min(_SCORE_CAP,
+   14:                 counts[FLAG] * _SCORE_PER_FLAG + counts[WARN] * _SCORE_PER_WARN)
+       
+   14:     if result.compared == 0:
+    1:         exit_code = EXIT_UNMEASURED
+   36:     elif any(row.kind in ALERTING_KINDS for row in result.rows):
+   10:         exit_code = EXIT_ALERT
+    3:     elif counts[FLAG] or counts[WARN]:
+               exit_code = EXIT_ALERT
+           else:
+    3:         exit_code = EXIT_CLEAR
+       
+   14:     return Verdict(severity=severity, score=score, exit_code=exit_code, counts=counts)

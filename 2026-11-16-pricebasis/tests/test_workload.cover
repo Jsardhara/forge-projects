@@ -1,0 +1,74 @@
+    1: """Workload parsing and cost per task."""
+       
+    1: from __future__ import annotations
+       
+    1: import unittest
+       
+    1: from pricebasis.workload import WorkloadError, cost_per_task, parse_workload
+       
+       
+    2: class TestParse(unittest.TestCase):
+    1:     def test_parses_named_token_counts(self):
+    2:         self.assertEqual(parse_workload("input=20000,cached_input=80000,output=8000"),
+    1:                          {"input": 20000, "cached_input": 80000, "output": 8000})
+       
+    1:     def test_whitespace_and_trailing_commas_are_tolerated(self):
+    2:         self.assertEqual(parse_workload(" input = 10 , output=2 , "),
+    1:                          {"input": 10, "output": 2})
+       
+    1:     def test_a_zero_count_is_kept_because_zero_is_a_measurement(self):
+    1:         self.assertEqual(parse_workload("input=0"), {"input": 0})
+       
+    1:     def test_a_missing_equals_is_refused(self):
+    2:         with self.assertRaises(WorkloadError) as caught:
+    1:             parse_workload("input 10")
+    1:         self.assertIn("class=count", str(caught.exception))
+       
+    1:     def test_an_unknown_class_is_refused(self):
+    2:         with self.assertRaises(WorkloadError) as caught:
+    1:             parse_workload("images=10")
+    1:         self.assertIn("images", str(caught.exception))
+       
+    1:     def test_a_non_integer_count_is_refused(self):
+    2:         with self.assertRaises(WorkloadError) as caught:
+    1:             parse_workload("input=lots")
+    1:         self.assertIn("whole number", str(caught.exception))
+       
+    1:     def test_a_negative_count_is_refused(self):
+    2:         with self.assertRaises(WorkloadError) as caught:
+    1:             parse_workload("input=-5")
+    1:         self.assertIn("negative", str(caught.exception))
+       
+    1:     def test_an_empty_spec_is_refused(self):
+    2:         with self.assertRaises(WorkloadError):
+    1:             parse_workload("")
+       
+    1:     def test_none_is_refused(self):
+    2:         with self.assertRaises(WorkloadError):
+    1:             parse_workload(None)
+       
+       
+    2: class TestCost(unittest.TestCase):
+    1:     def test_sums_each_class_at_its_own_price(self):
+    1:         prices = {"input": 3.0, "cached_input": 0.3, "output": 15.0}
+    1:         cost = cost_per_task(prices, {"input": 20000, "cached_input": 80000, "output": 8000})
+    1:         self.assertAlmostEqual(cost, 0.204)
+       
+    1:     def test_an_unpriced_class_makes_the_whole_cost_unmeasurable(self):
+    1:         prices = {"input": 3.0, "output": None}
+    1:         self.assertIsNone(cost_per_task(prices, {"input": 1000, "output": 100}))
+       
+    1:     def test_a_zero_token_class_is_not_looked_up(self):
+    1:         prices = {"input": 3.0}
+    1:         self.assertAlmostEqual(cost_per_task(prices, {"input": 1000, "output": 0}), 0.003)
+       
+    1:     def test_no_workload_means_no_cost(self):
+    1:         self.assertIsNone(cost_per_task({"input": 3.0}, None))
+       
+    1:     def test_a_free_class_costs_nothing_and_is_not_missing(self):
+    1:         prices = {"input": 0.0}
+    1:         self.assertEqual(cost_per_task(prices, {"input": 5000}), 0.0)
+       
+       
+    1: if __name__ == "__main__":
+           unittest.main()

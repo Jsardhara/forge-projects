@@ -1,0 +1,12 @@
+project:      2026-11-17-brows-beauty-deepa
+directory:    /home/jyot/hermes-projects/forge-projects-repo/2026-11-17-brows-beauty-deepa
+preview_url:  https://2026-11-17-brows-beauty-deepa-6t46yfgsz-jyot-s-projects.vercel.app
+built:        2026-11-17T16:58:46+00:00
+artifact_ok:  yes (verified locally at http://127.0.0.1:3417)
+deploy_ok:    yes
+protected:    yes
+verify_rc:    0
+config:       /home/jyot/hermes-projects/forge-projects-repo/2026-11-17-brows-beauty-deepa/src/site.config.ts
+edit_then:    edit /home/jyot/hermes-projects/forge-projects-repo/2026-11-17-brows-beauty-deepa/src/site.config.ts && cd /home/jyot/hermes-projects/forge-projects-repo/2026-11-17-brows-beauty-deepa && npm run build
+redeploy:     cd /home/jyot/hermes-projects/forge-projects-repo/2026-11-17-brows-beauty-deepa && vercel deploy
+production:   NOT deployed. Promotion to --prod is an operator decision.

@@ -1,0 +1,182 @@
+    1: """CLI: exit codes that a cron job can branch on."""
+       
+    1: from __future__ import annotations
+       
+    1: import contextlib
+    1: import io
+    1: import json
+    1: import os
+    1: import tempfile
+    1: import unittest
+       
+    1: import fixtures
+    1: from pricebasis.cli import run
+       
+       
+    2: class CliCase(unittest.TestCase):
+    1:     def setUp(self):
+   15:         self.dir = tempfile.mkdtemp(prefix="pb-cli-")
+       
+    1:     def sheet_path(self, filename, rows, **kw):
+   24:         return fixtures.write_json(self.dir, filename, fixtures.sheet(rows, **kw))
+       
+    1:     def invoke(self, argv):
+   15:         out, err = io.StringIO(), io.StringIO()
+   30:         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+   15:             code = run(argv)
+   15:         return code, out.getvalue(), err.getvalue()
+       
+       
+    2: class TestCompare(CliCase):
+    1:     def test_an_unchanged_sheet_exits_zero(self):
+    1:         rows = [fixtures.row("m1", input=3e-06, output=1.5e-05)]
+    1:         old = self.sheet_path("old.json", rows)
+    1:         new = self.sheet_path("new.json", rows)
+    1:         code, out, _ = self.invoke(["compare", "--old", old, "--new", new])
+    1:         self.assertEqual(code, 0)
+    1:         self.assertIn("CLEAR", out)
+       
+    1:     def test_a_price_change_exits_one_and_names_the_rule(self):
+    1:         old = self.sheet_path("old.json", [fixtures.row("m1", input=3.0)])
+    1:         new = self.sheet_path("new.json", [fixtures.row("m1", input=1.5)])
+    1:         code, out, _ = self.invoke(["compare", "--old", old, "--new", new])
+    1:         self.assertEqual(code, 1)
+    1:         self.assertIn("PB-002", out)
+       
+    1:     def test_a_unit_switch_alone_does_not_alert(self):
+    2:         old = self.sheet_path("old.json", [fixtures.row("m1", input=0.015)],
+    1:                               unit="per_1k_tokens")
+    2:         new = self.sheet_path("new.json", [fixtures.row("m1", input=15.0)],
+    1:                               unit="per_1m_tokens")
+    1:         code, out, _ = self.invoke(["compare", "--old", old, "--new", new])
+    1:         self.assertEqual(code, 0)
+    1:         self.assertIn("CLEAR", out)
+       
+    1:     def test_a_missing_file_exits_two_and_names_the_path(self):
+    1:         old = self.sheet_path("old.json", [fixtures.row("m1", input=3.0)])
+    1:         missing = os.path.join(self.dir, "gone.json")
+    1:         code, _, err = self.invoke(["compare", "--old", old, "--new", missing])
+    1:         self.assertEqual(code, 2)
+    1:         self.assertIn(missing, err)
+       
+    1:     def test_two_different_sheets_exit_two_and_suggest_the_flag(self):
+    1:         old = self.sheet_path("old.json", [fixtures.row("m1", input=3.0)], name="a")
+    1:         new = self.sheet_path("new.json", [fixtures.row("m1", input=3.0)], name="b")
+    1:         code, _, err = self.invoke(["compare", "--old", old, "--new", new])
+    1:         self.assertEqual(code, 2)
+    1:         self.assertIn("--sheet-name", err)
+       
+    1:     def test_sheet_name_stamps_both_sides(self):
+    1:         old = self.sheet_path("old.json", [fixtures.row("m1", input=3.0)], name="a")
+    1:         new = self.sheet_path("new.json", [fixtures.row("m1", input=1.5)], name="b")
+    2:         code, _, _ = self.invoke(["compare", "--old", old, "--new", new,
+    1:                                   "--sheet-name", "vendor"])
+    1:         self.assertEqual(code, 1)
+       
+    1:     def test_json_output_is_parseable_and_complete(self):
+    1:         old = self.sheet_path("old.json", [fixtures.row("m1", input=3.0)])
+    1:         new = self.sheet_path("new.json", [fixtures.row("m1", input=1.5)])
+    2:         code, out, _ = self.invoke(["compare", "--old", old, "--new", new,
+    1:                                     "--format", "json"])
+    1:         payload = json.loads(out)
+    1:         self.assertEqual(code, 1)
+    8:         for key in ("sheet", "old_fetched_at", "new_fetched_at", "summary",
+                           "rows", "findings", "verdict"):
+    7:             self.assertIn(key, payload)
+    1:         self.assertEqual(payload["verdict"]["exit_code"], 1)
+       
+    1:     def test_the_workload_flag_puts_a_cost_per_task_in_the_output(self):
+    2:         old = self.sheet_path("old.json", [
+    1:             fixtures.row("m1", input=3.0, cached_input=0.3, output=15.0)])
+    2:         new = self.sheet_path("new.json", [
+    1:             fixtures.row("m1", input=3.0, cached_input=0.15, output=15.0)])
+    2:         code, out, _ = self.invoke([
+    1:             "compare", "--old", old, "--new", new,
+    1:             "--workload", "input=20000,cached_input=80000,output=8000",
+               ])
+    1:         self.assertEqual(code, 1)
+    1:         self.assertIn("per task", out)
+    1:         self.assertIn("0.2040", out)
+       
+    1:     def test_a_malformed_workload_spec_exits_two(self):
+    1:         old = self.sheet_path("old.json", [fixtures.row("m1", input=3.0)])
+    1:         new = self.sheet_path("new.json", [fixtures.row("m1", input=3.0)])
+    2:         code, _, err = self.invoke(["compare", "--old", old, "--new", new,
+    1:                                     "--workload", "input=lots"])
+    1:         self.assertEqual(code, 2)
+    1:         self.assertIn("workload", err)
+       
+    1:     def test_the_changelog_flag_writes_one_event(self):
+    1:         old = self.sheet_path("old.json", [fixtures.row("m1", input=3.0)])
+    1:         new = self.sheet_path("new.json", [fixtures.row("m1", input=1.5)])
+    1:         log = os.path.join(self.dir, "log.jsonl")
+    2:         code, out, _ = self.invoke(["compare", "--old", old, "--new", new,
+    1:                                     "--changelog", log, "--date", "2026-11-16"])
+    1:         self.assertEqual(code, 1)
+    1:         self.assertIn("changelog: 1 appended", out)
+    2:         with open(log, encoding="utf-8") as handle:
+    1:             self.assertEqual(len(handle.read().splitlines()), 1)
+       
+    1:     def test_the_alias_flag_makes_a_rename_continuous(self):
+    1:         old = self.sheet_path("old.json", [fixtures.row("fable-5", input=3.0)])
+    1:         new = self.sheet_path("new.json", [fixtures.row("gpt-5.6-sol", input=3.0)])
+    2:         code, out, _ = self.invoke(["compare", "--old", old, "--new", new,
+    1:                                     "--alias", "fable-5=gpt-5.6-sol"])
+    1:         self.assertEqual(code, 1)
+    1:         self.assertIn("PB-006", out)
+    1:         self.assertNotIn("PB-004", out)
+       
+       
+    2: class TestNormalize(CliCase):
+    1:     def test_text_output_has_one_row_per_model(self):
+    2:         path = self.sheet_path("s.json", [
+    1:             fixtures.row("m1", input=3.0, cached_input=0.3, output=15.0),
+    1:             fixtures.row("m2", input=1.0, output=4.0),
+               ])
+    1:         code, out, _ = self.invoke(["normalize", "--sheet", path])
+    1:         self.assertEqual(code, 0)
+    1:         self.assertIn("USD/1M", out)
+    1:         self.assertIn("3.0000", out)
+    1:         self.assertIn("0.3000", out)
+       
+    1:     def test_json_output_carries_the_normalized_values(self):
+    2:         path = self.sheet_path("s.json", [fixtures.row("m1", input=0.003)],
+    1:                                unit="per_1k_tokens")
+    1:         code, out, _ = self.invoke(["normalize", "--sheet", path, "--format", "json"])
+    1:         payload = json.loads(out)
+    1:         self.assertEqual(code, 0)
+    1:         self.assertEqual(payload["rows"][0]["usd_per_1m"]["input"], 3.0)
+    1:         self.assertEqual(payload["rows"][0]["declared_unit"], "per_1k_tokens")
+       
+    1:     def test_an_unmeasurable_row_exits_two(self):
+    1:         path = self.sheet_path("s.json", [fixtures.row("m1", input=3.0)], unit=None)
+    1:         code, out, _ = self.invoke(["normalize", "--sheet", path])
+    1:         self.assertEqual(code, 2)
+    1:         self.assertIn("UNMEASURED", out)
+       
+    1:     def test_a_litellm_payload_is_detected_and_normalized(self):
+    2:         path = fixtures.write_json(self.dir, "l.json", {
+    1:             "openai/gpt-x": fixtures.litellm_entry(provider="openai", input=2.5e-06),
+               })
+    1:         code, out, _ = self.invoke(["normalize", "--sheet", path, "--format", "json"])
+    1:         payload = json.loads(out)
+    1:         self.assertEqual(code, 0)
+    1:         self.assertEqual(payload["rows"][0]["usd_per_1m"]["input"], 2.5)
+       
+       
+    2: class TestUsage(unittest.TestCase):
+    1:     def test_no_subcommand_is_a_usage_error(self):
+    1:         out, err = io.StringIO(), io.StringIO()
+    2:         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    1:             code = run([])
+    1:         self.assertEqual(code, 2)
+       
+    1:     def test_an_unknown_subcommand_is_a_usage_error(self):
+    1:         out, err = io.StringIO(), io.StringIO()
+    2:         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    1:             code = run(["frobnicate"])
+    1:         self.assertEqual(code, 2)
+       
+       
+    1: if __name__ == "__main__":
+           unittest.main()

@@ -1,0 +1,144 @@
+    1: """Command line: two subcommands, three exit codes, no tracebacks."""
+       
+    1: from __future__ import annotations
+       
+    1: import argparse
+    1: import re
+    1: import sys
+       
+    1: from .changelog import ChangelogError, append_changelog
+    1: from .diff import compare
+    1: from .model import SheetError, normalize_row
+    1: from .render import (render_json, render_normalize_json, render_normalize_text,
+                            render_text)
+    1: from .rules import evaluate
+    1: from .sheet import FORMATS, load_snapshot
+    1: from .verdict import EXIT_CLEAR, EXIT_UNMEASURED, verdict
+    1: from .workload import WorkloadError, parse_workload
+       
+    1: _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+       
+       
+    1: def build_parser() -> argparse.ArgumentParser:
+   34:     parser = argparse.ArgumentParser(
+   17:         prog="pricebasis",
+   17:         description="Diff two LLM price sheets without comparing numbers whose bases differ.",
+           )
+   17:     sub = parser.add_subparsers(dest="command", required=True)
+       
+   17:     compare_cmd = sub.add_parser("compare", help="diff two saved sheets")
+   17:     compare_cmd.add_argument("--old", required=True, help="the earlier sheet")
+   17:     compare_cmd.add_argument("--new", required=True, help="the later sheet")
+   17:     compare_cmd.add_argument("--sheet-format", default="auto", choices=FORMATS)
+   34:     compare_cmd.add_argument("--sheet-name", default=None,
+   17:                              help="stamp both sides with one sheet identity")
+   17:     compare_cmd.add_argument("--old-fetched-at", default=None)
+   17:     compare_cmd.add_argument("--new-fetched-at", default=None)
+   34:     compare_cmd.add_argument("--chars-per-token", type=float, default=None,
+   17:                              help="required to convert a per-character price")
+   34:     compare_cmd.add_argument("--workload", default=None,
+   17:                              help="input=N,cached_input=N,cache_write=N,output=N")
+   34:     compare_cmd.add_argument("--alias", action="append", default=[],
+   17:                              help="old-model=new-model; repeatable")
+   34:     compare_cmd.add_argument("--tolerance", type=float, default=1e-9,
+   17:                              help="relative change below this is float noise")
+   17:     compare_cmd.add_argument("--changelog", default=None, help="append-only JSONL path")
+   17:     compare_cmd.add_argument("--date", default=None, help="YYYY-MM-DD for the changelog")
+   34:     compare_cmd.add_argument("--format", dest="output_format", default="text",
+   17:                              choices=("text", "json"))
+       
+   17:     normalize_cmd = sub.add_parser("normalize", help="print one row per model in USD per 1M")
+   17:     normalize_cmd.add_argument("--sheet", required=True)
+   17:     normalize_cmd.add_argument("--sheet-format", default="auto", choices=FORMATS)
+   17:     normalize_cmd.add_argument("--sheet-name", default=None)
+   17:     normalize_cmd.add_argument("--chars-per-token", type=float, default=None)
+   34:     normalize_cmd.add_argument("--format", dest="output_format", default="text",
+   17:                                choices=("text", "json"))
+   17:     return parser
+       
+       
+    1: def _parse_aliases(pairs) -> dict:
+    9:     aliases = {}
+   10:     for pair in pairs:
+    1:         if "=" not in pair:
+                   raise WorkloadError(f"alias: {pair!r} is not old-model=new-model")
+    1:         previous, _, current = pair.partition("=")
+    1:         if not previous.strip() or not current.strip():
+                   raise WorkloadError(f"alias: {pair!r} is not old-model=new-model")
+    1:         aliases[previous.strip()] = current.strip()
+    9:     return aliases
+       
+       
+    1: def _date_from(fetched_at):
+           if fetched_at and _DATE.match(str(fetched_at)):
+               return str(fetched_at)[:10]
+           return None
+       
+       
+    1: def _compare(args) -> int:
+   22:     old = load_snapshot(args.old, fmt=args.sheet_format, name=args.sheet_name,
+   11:                         fetched_at=args.old_fetched_at,
+   11:                         chars_per_token=args.chars_per_token)
+   22:     new = load_snapshot(args.new, fmt=args.sheet_format, name=args.sheet_name,
+   11:                         fetched_at=args.new_fetched_at,
+   11:                         chars_per_token=args.chars_per_token)
+   10:     workload = parse_workload(args.workload) if args.workload else None
+   18:     result = compare(old, new, workload=workload, tolerance=args.tolerance,
+    9:                      chars_per_token=args.chars_per_token,
+    9:                      aliases=_parse_aliases(args.alias))
+    8:     findings = evaluate(result)
+    8:     outcome = verdict(result, findings)
+       
+    8:     if args.output_format == "json":
+    1:         print(render_json(result, findings, outcome))
+           else:
+    7:         print(render_text(result, findings, outcome))
+       
+    8:     if args.changelog:
+    1:         date = args.date or _date_from(result.new_fetched_at)
+    1:         if date is None:
+                   raise SheetError(
+                       "no date for the changelog: the new sheet carries no fetched_at date, "
+                       "so pass --date YYYY-MM-DD")
+    1:         written = append_changelog(args.changelog, date, result)
+    1:         print(f"changelog: {written} appended to {args.changelog}")
+    8:     return outcome.exit_code
+       
+       
+    1: def _normalize(args) -> int:
+    8:     snapshot = load_snapshot(args.sheet, fmt=args.sheet_format, name=args.sheet_name,
+    4:                              chars_per_token=args.chars_per_token)
+    4:     ratio = args.chars_per_token
+    4:     if ratio is None:
+    4:         ratio = snapshot.chars_per_token
+    9:     rows = [normalize_row(row, ratio) for row in snapshot.rows]
+    4:     if args.output_format == "json":
+    2:         print(render_normalize_json(snapshot, rows))
+           else:
+    2:         print(render_normalize_text(snapshot, rows))
+    4:     if not rows:
+               return EXIT_UNMEASURED
+   16:     return EXIT_UNMEASURED if any(row.unmeasured for row in rows) else EXIT_CLEAR
+       
+       
+    1: def run(argv) -> int:
+   17:     parser = build_parser()
+   17:     try:
+   17:         args = parser.parse_args(argv)
+    2:     except SystemExit as exc:
+    2:         code = exc.code
+    2:         return code if isinstance(code, int) else EXIT_UNMEASURED
+   15:     try:
+   15:         if args.command == "compare":
+   11:             return _compare(args)
+    4:         if args.command == "normalize":
+    4:             return _normalize(args)
+    3:     except (SheetError, ChangelogError, WorkloadError) as exc:
+    3:         print(f"error: {exc}", file=sys.stderr)
+    3:         return EXIT_UNMEASURED
+           print(f"error: unknown command {args.command!r}", file=sys.stderr)
+           return EXIT_UNMEASURED
+       
+       
+    1: def main(argv=None) -> int:
+           return run(sys.argv[1:] if argv is None else argv)
