@@ -2,9 +2,11 @@
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from secretsurface.cli import main
 
@@ -86,7 +88,16 @@ class CliTests(unittest.TestCase):
     def test_bare_invocation_scans_default_roots(self):
         # A bare run is the fleet-report shape: no args, documented surfaces.
         # It must not be a usage error, and it must say which roots it used.
-        code, out, err = self.run_cli([])
+        # Bound the roots: a bare run against the real $HOME walks the whole live
+        # tree (~/.hermes + ~/code/jarmes) and hangs the suite. A fake home with
+        # the three default surfaces present proves the default path without it.
+        with tempfile.TemporaryDirectory() as home:
+            for rel in (".hermes/profiles", ".hermes/skills", "code/jarmes"):
+                d = Path(home, rel)
+                d.mkdir(parents=True)
+                (d / "notes.txt").write_text("nothing\n")
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                code, out, err = self.run_cli([])
         self.assertIn(code, (0, 1, 2))
         self.assertNotIn("usage", err.lower())
         self.assertIn("roots:", out.lower())
